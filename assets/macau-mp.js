@@ -77,8 +77,8 @@ const css=`
 #mpPanel.on{display:flex}
 #mpPanel .mpHead2{display:flex;align-items:center;justify-content:space-between;gap:6px}
 #mpRoomCode{font:900 22px Arial;letter-spacing:.18em;color:#ffd24d}
-#mpCopy{background:none;border:1px solid #3c4a63;border-radius:7px;color:#93a2ba;cursor:pointer;padding:4px 8px;font-size:11px}
-#mpCopy:hover{border-color:#71fce1;color:#d8fff6}
+#mpCopy,#mpLeave{background:none;border:1px solid #3c4a63;border-radius:7px;color:#93a2ba;cursor:pointer;padding:4px 8px;font-size:11px}
+#mpCopy:hover,#mpLeave:hover{border-color:#71fce1;color:#d8fff6}
 .mpSeg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .mpSeg button{flex:none;min-width:60px;padding:6px 9px;font-size:12px;background:#10151f;border:1px solid #2c3648;border-radius:8px;color:#77839a;cursor:pointer}
 .mpSeg button[aria-pressed=true]{background:#123c33;border-color:#71fce1;color:#bffce9;box-shadow:inset 0 -3px #71fce1}
@@ -158,7 +158,7 @@ document.body.append(bar)
 const panel=document.createElement('div')
 panel.id='mpPanel';panel.hidden=true
 panel.innerHTML=`
- <div class="mpHead2"><b id="mpRoomCode"></b><button id="mpCopy" title="複製邀請連結">📋 複製</button></div>
+ <div class="mpHead2"><b id="mpRoomCode"></b><span style="display:flex;gap:6px;align-items:center"><button id="mpCopy" title="複製邀請連結">📋 複製</button><button id="mpLeave" title="離開房間" style="background:none;border:1px solid #3c4a63;border-radius:7px;color:#93a2ba;cursor:pointer;padding:4px 8px;font-size:11px">離開</button></span></div>
  <ul id="mpList"></ul>
  <div id="mpStatusSide"></div>`
 document.body.append(panel)
