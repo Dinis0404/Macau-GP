@@ -434,7 +434,9 @@ function failRoom(msg){
   players.clear();mp.room=null;mp.live=false
  }
 }
-function lockButtons(on){$m('#mpCreate').disabled=$m('#mpJoin').disabled=on}
+function lockButtons(on){
+ for(const id of ['#mpHostBtn','#mpGuestBtn','#mpJoin']){const b=$m(id);if(b)b.disabled=on}
+}
 function leaveRoom(){
  const hadRoom=inRoom()
  teardown()
