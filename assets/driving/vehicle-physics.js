@@ -79,14 +79,14 @@ function createState(car,speed=0){
  let gear=0
  while(gear<5&&speed*gears[gear]/R*9.549>carSpec.redline*.95)gear++
  const p={car,wheels,reverse:false,shiftHold:0,backView:0,u:speed,w:0,r:0,ax:0,ay:0,rack:0,steer:0,gas:0,brake:0,gear,rpm:Math.max(1900,speed*gears[gear]/R*9.549),
-  shift:0,cut:0,tc:0,abs:0,transfer:0,transferRate:0,roll:0,rollRate:0,down:0,
+  shift:0,cut:0,impactCut:0,impactCooldown:0,wallBind:0,tc:0,abs:0,rollRate:0,down:0,
   energy:100,boost:false,dx:0,dy:0,yawStep:0,fx:0,fy:0}
 
  for(const w of wheels)Object.assign(w,{suspZ:0,suspVz:0,zRoad:0,dampingForce:0,pressure:1,tcScale:1,kerbHeight:0,onKerb:false,locked:false,absActive:false,tcActive:false,combinedSlip:0,capacity:0})
- const contacts=Array.from({length:8},(_,vertexIndex)=>({active:false,vertexIndex,bodyX:0,bodyY:0,normalBodyX:0,normalBodyY:0,depth:0,vnPre:0,vt:0,lambdaN:0,lambdaT:0,mu:0,wallKind:null,isNew:false}))
+ const contacts=Array.from({length:8},(_,vertexIndex)=>({active:false,vertexIndex,bodyX:0,bodyY:0,normalBodyX:0,normalBodyY:0,depth:0,vnPre:0,vt:0,lambdaN:0,lambdaT:0,scrub:0,mu:0,wallKind:null,isNew:false}))
  const lastImpact={seq:0,severity:0,speed:0,normalImpulse:0,tangentialImpulse:0,bodyX:0,bodyY:0,normalBodyX:0,normalBodyY:0,wallKind:null,slide:0}
  const telemetry={wheels:Array.from({length:4},()=>({})),brakePressure:four(),suspensionCompression:four(),suspensionDamping:four()}
- return Object.assign(p,{telemetry,contacts,lastImpact,stepCount:0,dt:car.config.STEP,handbrake:0,driveTorque:0,lsdTorque:0,absEnabled:true,tcEnabled:true,
+ return Object.assign(p,{telemetry,contacts,lastImpact,stepCount:0,dt:car.config.STEP,handbrake:0,handPressure:0,driveTorque:0,lsdTorque:0,absEnabled:true,tcEnabled:true,
   pitch:0,heave:0,rollAngle:0,pitchRate:0,heaveRate:0,suspZ:four(),suspVz:four(),zRoad:four(),
   wallContactActive:false,wallSide:0,wallMaterial:null,wallNormalImpulse:0,wallTangentialImpulse:0,wallImpactSpeed:0,wallSlideSpeed:0,wallContactDuration:0,wallSeverity:0,contactCount:0,impactSeq:0,scrapeIntensity:0,safetyClampCount:0,
   kerbIntensity:0,wetness:0,rain:0,d:0,x:0,lane:0,half:0,lapWallImpacts:0,lapSevereImpacts:0,lapWallRideSeconds:0,lapClean:true,currentVehicleState:'GRIP',stateTime:0,candidate:'GRIP',hold:0,previousImpactSpeed:0})
@@ -97,8 +97,7 @@ function resetState(p,car=p.car,speed=0){return Object.assign(p,createState(car,
 // Static springs support gravity. Aero and road curvature excite the sprung mass once.
 function suspension(p,t,d,side,a,b,h,gravity,vertical,c){
  const {M,FD,CG,K,omega,pitchI,rollI,trackWidth,axle}=p.car,s=c.suspension
- let lift=-p.down-M*vertical,pitch=CG*p.fx+.021*axle*p.down,roll=-CG*p.fy
- let front=0,right=0,total=0
+ let lift=-p.down-M*vertical,pitch=CG*p.fx+.021*axle*p.down,roll=CG*p.fy
  p.kerbIntensity=0
  for(let i=0;i<4;i++){
   const w=p.wheels[i],z=d+(a*w.X-b*w.Y)/t.lengths[t.idx(d)],offset=side+b*w.X+a*w.Y
@@ -121,11 +120,7 @@ function suspension(p,t,d,side,a,b,h,gravity,vertical,c){
   w.load=Math.max(0,clamp(base+k*w.suspZ+w.dampingForce+arb+stop,w.load-s.loadStep,w.load+s.loadStep))
   const force=w.load-base
   lift+=force;pitch+=force*w.X;roll+=force*w.Y
-  total+=w.load
-  if(w.front)front+=w.load
-  if(w.Y>0)right+=w.load
  }
- p.transfer=total*FD-front;p.roll=total*.5-right
  p.heaveRate+=h*lift/M;p.pitchRate+=h*pitch/pitchI;p.rollRate+=h*roll/rollI
  p.heave+=h*p.heaveRate;p.pitch+=h*p.pitchRate;p.rollAngle+=h*p.rollRate
 }
@@ -142,7 +137,7 @@ function contact(w,p,h,drive,grip,c){
  const max=w.capacity=mu*load,plateau=T.dryPlateau+(T.wetPlateau-T.dryPlateau)*grip
  const lat=-vy/(reg*(w.front?T.frontAngle:T.rearAngle))
  w.angle=Math.atan2(-vy,reg)
- const slip0=(w.omega*R-vx)/reg,hand=w.front?0:p.handbrake
+ const slip0=(w.omega*R-vx)/reg,hand=w.front?0:p.handPressure
  const request=p.brake*brakeTorque*(w.front?brakeBias:1-brakeBias)*.5
  const abs=p.absEnabled&&!hand&&request>0&&Math.abs(vx)>1.7
  const release=abs&&-slip0*Math.sign(vx)>B.releaseSlip-.025*Math.min(1,Math.abs(lat))
@@ -196,7 +191,9 @@ function integrate(p,h,input,gas,brake,grade,camber,vertical,t,d,side,a,b,c){
  if(p.gas<.0001&&!gas)p.gas=0
  p.boost=false
  p.energy=clamp(p.energy+h*(p.boost?-17*p.gas:Math.min(8,p.brake*speed*.19)),0,100)
- const drive=shiftPower(p,h)
+ let drive=shiftPower(p,h)
+ if((p.reverse?-drive:drive)>0)drive*=p.impactCut?0:1-p.wallBind
+ p.impactCut=Math.max(0,p.impactCut-h)
 
  const L=c.lsd,delta=p.wheels[3].omega-p.wheels[1].omega
  const limit=L.preload+(drive*(p.reverse?-1:1)>0?L.powerLock:L.coastLock)
@@ -227,7 +224,7 @@ function integrate(p,h,input,gas,brake,grade,camber,vertical,t,d,side,a,b,c){
  if(speed<.27&&p.gas<.01&&(p.brake>.06||p.handbrake||Math.abs(grade)<.012)&&Math.abs(p.r)<.15){
   p.u=p.w=p.r=p.dx=p.dy=p.yawStep=p.ax=p.ay=p.fx=p.fy=0
 
-  p.pitch=p.heave=p.rollAngle=p.pitchRate=p.heaveRate=p.rollRate=p.transfer=p.roll=p.down=0
+  p.pitch=p.heave=p.rollAngle=p.pitchRate=p.heaveRate=p.rollRate=p.down=0
   for(let i=0;i<4;i++){
    const w=p.wheels[i]
    w.omega=w.slip=w.angle=w.usage=w.fx=w.fy=w.combinedSlip=w.dampingForce=0
@@ -259,6 +256,8 @@ function solveWallContact(p,car,t,q,h=car.config.STEP,c=car.config){
   v.mu=material.mu;v.lambdaN=v.lambdaT=v.split=0
   v.vnPre=p.u*nx+p.w*ny+p.r*lever;v.vt=-p.u*ny+p.w*nx+p.r*arm
   if(!v.active)continue
+  // Regularize sliding friction near rest so a car can pull away.
+  v.scrub=Math.tanh(Math.abs(v.vt)/B.scrubSpeed)
   count++
   v.bounce=v.vnPre>B.threshold?v.vnPre*material.e:0
   if(!peak||v.vnPre>peak.vnPre)peak=v
@@ -271,12 +270,31 @@ function solveWallContact(p,car,t,q,h=car.config.STEP,c=car.config){
   const invN=1/M+l*l/IZ,invT=1/M+r*r/IZ
   const dn=Math.max(-v.lambdaN,(p.u*nx+p.w*ny+p.r*l+v.bounce)/invN)
   v.lambdaN+=dn;p.u-=nx*dn/M;p.w-=ny*dn/M;p.r-=l*dn/IZ
-  const limit=v.mu*v.lambdaN
+  const limit=v.mu*v.lambdaN*v.scrub
   const dt=clamp(v.lambdaT+(-p.u*ny+p.w*nx+p.r*r)/invT,-limit,limit)-v.lambdaT
   v.lambdaT+=dt;p.u+=ny*dt/M;p.w-=nx*dt/M;p.r-=r*dt/IZ
   const bias=B.split*Math.max(0,v.depth-B.slop)/h
   const ds=Math.max(-v.split,(U*nx+W*ny+A*l+bias)/invN)
   v.split+=ds;U-=nx*ds/M;W-=ny*ds/M;A-=l*ds/IZ
+ }
+ const speed=p.wallImpactSpeed=Math.max(0,peak?.vnPre??0)
+ p.wallSeverity=!count||!before?0:speed>=B.crash?4:speed>=B.severe?3:speed>=B.moderate?2:1
+ p.wallNormalImpulse=p.wallTangentialImpulse=0
+ for(const v of p.contacts)if(v.active){
+  p.wallNormalImpulse+=v.lambdaN;p.wallTangentialImpulse+=v.lambdaT
+ }
+ // Filter sustained wheel-arch loading separately from the initial shock.
+ const pressure=was&&speed<B.threshold&&Math.abs(peak?.vt??0)>.9?p.wallNormalImpulse/(M*h*car.G):0
+ p.wallBind=approach(p.wallBind,clamp((pressure-B.bindStartG)/(B.bindFullG-B.bindStartG),0,1),h,B.bindTau)
+ if(p.wallSeverity>=2&&p.wallNormalImpulse>0){
+  // Distributed crush resists yaw and shears along the barrier. Bound
+  // plastic loss by the normal impulse and never reverse the slide.
+  const crush=p.wallNormalImpulse/M*(1-B.moderate/speed)
+  const nx=peak.normalBodyX,ny=peak.normalBodyY,vt=-ny*p.u+nx*p.w
+  const loss=vt*Math.tanh(B.crushDrag*crush/Math.max(1,Math.abs(vt)))
+  p.u+=ny*loss;p.w-=nx*loss
+  p.r/=1+B.yawDamping*crush/B.moderate
+  p.impactCut=Math.max(p.impactCut,B.cutSeconds[p.wallSeverity])
  }
  p.r=clamp(p.r,-12,12)
  const after=energy(p,car)
@@ -293,22 +311,21 @@ function solveWallContact(p,car,t,q,h=car.config.STEP,c=car.config){
  if('side' in q)q.side=fixed
  if('offset' in q)q.offset=fixed
  p.d=q.d;p.half=t.half(q.d);p.lane=t.lane(q.d);p.x=q.x=fixed/p.lane
- p.wallNormalImpulse=p.wallTangentialImpulse=0
  for(const v of p.contacts)if(v.active){
-  p.wallNormalImpulse+=v.lambdaN;p.wallTangentialImpulse+=v.lambdaT
   for(const w of p.wheels)if(w.Y*v.normalBodyY>0){
-   const loss=B.wheelScrubFactor*v.lambdaN*R*.5/w.inertia
+   const loss=B.wheelScrubFactor*v.scrub*v.lambdaN*R*.5/w.inertia
    w.omega=Math.sign(w.omega)*Math.max(0,Math.abs(w.omega)-loss)
   }
  }
  p.contactCount=count;p.wallContactActive=!!count&&before>0
  p.wallContactDuration=count&&before>0?p.wallContactDuration+h:0
  p.wallSide=peak?.sign??0;p.wallMaterial=peak?.wallKind??null
- const speed=p.wallImpactSpeed=Math.max(0,peak?.vnPre??0)
  p.wallSlideSpeed=Math.abs(peak?.vt??0)
- p.wallSeverity=!p.wallContactActive?0:speed>=B.crash?4:speed>=B.severe?3:speed>=B.moderate?2:1
+ p.impactCooldown=Math.max(0,p.impactCooldown-h)
  p.scrapeIntensity=count?clamp(p.wallSlideSpeed/20,0,1)*clamp(p.wallNormalImpulse/(M*h*5),0,1):0
- if(count&&speed>=B.threshold&&(!was||peak.isNew||speed>=B.moderate&&p.previousImpactSpeed<B.threshold)){
+ const edge=!was||peak?.isNew||p.previousImpactSpeed<B.threshold
+ if(speed>=B.threshold&&((edge&&!p.impactCooldown)||p.wallSeverity>p.lastImpact.severity)){
+  p.impactCooldown=B.impactCooldown
   p.lapWallImpacts++
   if(speed>=B.severe)p.lapSevereImpacts++
   Object.assign(p.lastImpact,{seq:++p.impactSeq,severity:p.wallSeverity,speed,normalImpulse:p.wallNormalImpulse,
@@ -349,6 +366,8 @@ function stepVehicle(p,car,t,q,input={},env={},h=car.config.STEP,c=car.config){
  p.absEnabled=input.absEnabled??env.absEnabled??p.absEnabled
  p.tcEnabled=input.tcEnabled??env.tcEnabled??p.tcEnabled
  p.handbrake=clamp(input.handbrake||0,0,1)
+ p.handPressure=Math.max(p.handbrake,p.handPressure*Math.exp(-h/c.brake.handRelease))
+ if(p.handPressure<.001)p.handPressure=0
  const [gas,brake]=selectDrive(p,h,clamp(input.gas??input.throttle??input.forward??0,0,1),clamp(input.brake||0,0,1),input.back??input.reverse)
  integrate(p,h,clamp(input.steer??input.steering??0,-1,1),gas,brake,plane.slope*a,-plane.slope*b,plane.normalK*along*along,t,d,side,a,b,c)
  const ds=(p.dx*a-p.dy*b)/Math.max(.37,plane.step),mid=heading-t.angle(d+.5*ds)
@@ -362,7 +381,7 @@ function stepVehicle(p,car,t,q,input={},env={},h=car.config.STEP,c=car.config){
  return q
 }
 
-const fields='stepCount dt brake handbrake u w ax ay gear reverse rpm driveTorque lsdTorque absEnabled tcEnabled pitchRate rollRate heaveRate wallContactActive wallSide wallMaterial wallNormalImpulse wallTangentialImpulse wallImpactSpeed wallSlideSpeed wallContactDuration wallSeverity contactCount contacts impactSeq lastImpact scrapeIntensity safetyClampCount kerbIntensity wetness rain d x lane half lapWallImpacts lapSevereImpacts lapWallRideSeconds lapClean currentVehicleState'.split(' ')
+const fields='stepCount dt brake handbrake u w ax ay gear reverse rpm impactCut wallBind driveTorque lsdTorque absEnabled tcEnabled pitchRate rollRate heaveRate wallContactActive wallSide wallMaterial wallNormalImpulse wallTangentialImpulse wallImpactSpeed wallSlideSpeed wallContactDuration wallSeverity contactCount contacts impactSeq lastImpact scrapeIntensity safetyClampCount kerbIntensity wetness rain d x lane half lapWallImpacts lapSevereImpacts lapWallRideSeconds lapClean currentVehicleState'.split(' ')
 const wheelFields='front X Y combinedSlip usage fx fy load omega spin steer dampingForce onKerb kerbHeight locked absActive tcActive'.split(' ')
 function getTelemetry(p){
  const t=p.telemetry,{M,IZ,config}=p.car

@@ -756,29 +756,32 @@ body.touchDriver:not(.inpits) footer button{flex-shrink:1}
   const scripts=/* SRI:start */[
   {
     "src": "assets/driving/physics-config.js",
-    "integrity": "sha256-xkR5PGSZEHARYve2EFCJhPWikBuu3lFbSvh23Ru5COI=",
+    "integrity": "sha256-7We3HKD4zrydpo1pMm5SY4XXUmwRgqMnq4DmnzVYCbU=",
     "optional": false
   },
   {
     "src": "assets/driving/track-data.js",
-    "integrity": "sha256-Aiv8KO04erszsUcn4O+0W5nsUWdPpU8Bk57CZcxg0Aw=",
+    "integrity": "sha256-xHA9EkSdIdCbP7HaRFzoCXQu2nfjFGvZCTcNOsNpA5U=",
     "optional": false
   },
   {
     "src": "assets/driving/vehicle-physics.js",
-    "integrity": "sha256-9nBUQi0iyFv8XyeEw85fHvBxy+/cxrxOOwGTWfLWdwk=",
+    "integrity": "sha256-iaYnUxrz+ub18lrtVaPfFKKTkzqn5s0vbXavd7pV/PQ=",
     "optional": false
   },
   {
     "src": "assets/guia-9aa265adc620.js",
-    "integrity": "sha256-lJ/qYd6gf6QdzCt1EW+7/DnxO8BS44YFxdw6w2OfU7Y=",
+    "integrity": "sha256-El+bUkWXOalkmDgZP3Ao3Aa+EjQvvKO/5BIYAYnX9VY=",
     "optional": false
   }
 ]/* SRI:end */
   for(const {src,integrity,optional} of scripts){
    await new Promise((ok,fail)=>{
     const script=document.createElement('script')
-    const timer=optional?setTimeout(()=>{script.remove();ok()},3000):null
+    const timer=optional?setTimeout(()=>{
+     script.onload=script.onerror=null
+     script.remove();script.src='';ok()
+    },8000):null
     script.onload=()=>{clearTimeout(timer);ok()}
     script.onerror=()=>{clearTimeout(timer);optional?ok():fail(new Error(src))}
     script.src=src;script.integrity=integrity

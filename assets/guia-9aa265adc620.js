@@ -868,12 +868,22 @@ function tuneCar(){
 }
 tuneCar()
 const approach=(a,b,h,tau)=>a+(b-a)*(-Math.expm1(-h/tau))
-const newCar=speed=>Object.assign(GuiaPhysics.createState(carParams,speed),{absEnabled,tcEnabled,d,x,lane:lane(d),half:half(d)})
+const newCar=(speed,z=d??0)=>Object.assign(GuiaPhysics.createState(carParams,speed),{absEnabled,tcEnabled,d:z,x:x??0,lane:lane(z),half:half(z)})
 let afterRain=false,absEnabled=true,tcEnabled=true
 let analog=null,phys=newCar(),solo=false,wall=0,accumulator=0,recovery=0,latestWarning=''
+const failures={GuiaFeedback:Object.create(null),GuiaDebugPanel:Object.create(null)}
+let feedbackFrame
 function optional(module,method,arg){
- try{return window[module]?.[method]?.(arg)}
- catch(error){console.warn(module,method,error);window[module]=null}
+ const api=window[module],counts=failures[module]
+ if(!api||counts[method]>20)return
+ try{
+  const result=api[method]?.(arg)
+  counts[method]=0
+  return result
+ }catch(error){
+  counts[method]=(counts[method]||0)+1
+  console.warn(module,method,error)
+ }
 }
 const feedback=(method,arg)=>optional('GuiaFeedback',method,arg)
 const debugPanel=(method,arg)=>optional('GuiaDebugPanel',method,arg)
@@ -1466,7 +1476,10 @@ function weatherChange(step=1){
 }
 $('#weather').onclick=()=>weatherChange()
 addEventListener('keydown',e=>{
- if(e.code==='KeyB'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey)weatherChange(e.shiftKey?-1:1)
+ if(e.code==='KeyB'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+  if(state==='race'&&e.shiftKey&&(held('ShiftLeft')||held('Space')||phys.handbrake||analog?.handbrake))return
+  weatherChange(e.shiftKey?-1:1)
+ }
 })
 
 function roadMirror(){
@@ -7132,6 +7145,7 @@ function refreshReflections(){
  const visible=cars.map(car=>car.visible),shadows=gl.shadowMap.autoUpdate
  const oldSky=horizon.position.clone()
  try{
+   if(window.GuiaFeedback?.setParticlesVisible)feedback('setParticlesVisible',false)
    for(const car of cars)car.visible=false
    gl.shadowMap.autoUpdate=false
    probeCam.position.copy(cars[0].position);probeCam.position.y+=1.05
@@ -7145,6 +7159,7 @@ function refreshReflections(){
    }
    probeMix.value=trackShot?.975:.94;probeDistance=d;probeTime=t
  }finally{
+   if(window.GuiaFeedback?.setParticlesVisible)feedback('setParticlesVisible',true)
    gl.setRenderTarget(null);gl.shadowMap.autoUpdate=shadows
    horizon.position.copy(oldSky)
    cars.forEach((car,i)=>car.visible=visible[i])
@@ -9839,7 +9854,7 @@ function eyePlacement(body,aim,surge=0){
  cam.up.set(0,1,0).applyQuaternion(cam.quaternion)
  cam.fov=eye.fov=[50,48,51,49,49,49,51,51][carSpec.id]+v*.016+3.2*Math.abs(look)+surge*.36
  cam.near=[1.41,1.34,1.32,1.34,1.4,1.39,1.39,1.42][carSpec.id]
- eye.aspect=cam.aspect;eye.updateProjectionMatrix()
+ eye.aspect=cam.aspect
 }
 function constructCockpit(kind){
  const interior=new T.Scene(),camera=new T.PerspectiveCamera(61,16/9,.026,4.5)
@@ -10411,9 +10426,9 @@ function drawRaceHud(){
  const u=2.39,w=4.68,col=braking?red:sky
  arc(47,48,36,u,u+w,4.7,'#657282')
  if(amount>.002)arc(47,48,36,u,u+w*amount,4.7,col)
- text(braking?'BRAKE':'THR',47,31,11,muted,'center',800,0,.85)
+ text('PEDAL',47,31,11,muted,'center',800,0,.85)
  text(Math.round(100*amount)+'%',47,48,22.5,white,'center',900,.1,.87)
- text(p.handbrake?'HB':p.abs?'ABS':p.tc?'TC':(absEnabled?'ABS':'–')+' '+(tcEnabled?'TC':'–'),47,64.8,10.7,col,'center',800)
+ text(p.handbrake?'HB':p.abs?'ABS':p.tc?'TC':braking?'BRAKE':'GAS',47,64.8,10.7,col,'center',800)
  polygon([41,76,53,76,47,82],col)
  const led=Math.floor(clamp((p.rpm-1900)/(carSpec.redline-1900),0,1)*16.24)
  for(let i=0;i<15;i++){
@@ -10517,7 +10532,14 @@ function draw(){
  }
  const telemetry=GuiaPhysics.getTelemetry(phys)
  debugPanel('update',telemetry)
- const fb=feedback('update',{telemetry,carMesh:cars[0],cam,aim,dt:lastFrameDt,v,view,inRace:state==='race',d,heading,point,track:guiaTrack})
+ let fb
+ if(window.GuiaFeedback){
+  const frame=feedbackFrame??={point,track:guiaTrack}
+  frame.telemetry=telemetry;frame.carMesh=cars[0];frame.cam=cam;frame.aim=aim
+  frame.dt=lastFrameDt;frame.v=v;frame.view=view;frame.inRace=state==='race'
+  frame.d=d;frame.heading=heading;frame.trackShot=trackShot;frame.nativeRainSpray=afterRain
+  fb=feedback('update',frame)
+ }
  if(fb){
   const lat=fb.latOffset||0
   cam.position.x+=(fb.shakeX||0)+lat*cos(heading)
@@ -10527,7 +10549,11 @@ function draw(){
  }
  cam.lookAt(aim);if(fb?.shakeRoll)cam.rotateZ(fb.shakeRoll)
  cam.updateProjectionMatrix();signalFrame();lightFrame()
- if(view===3)driverCell.render()
+ if(view===3){
+  driverCell.camera.fov=cam.fov
+  driverCell.camera.updateProjectionMatrix()
+  driverCell.render()
+ }
  if(state==='race'&&launchPending)launchPending=false
  if(state==='ready')return
  if(!c.canvas.hidden){drawRaceHud();if(state==='race')drawGridSignals()}

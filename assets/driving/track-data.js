@@ -141,7 +141,7 @@ function wallMaterialAt(station,s){
  const z=idx(station)
  const cliff=s===1&&((z>=2120&&z<2478)||(z>=2826&&z<=3590)||(z>=4380&&z<4644)||(z>=4721&&z<4841))
  const cement=cliff||s===-1&&(z>5425&&z<5924||z>=6090||z<214)
- const pack= s===-1&&(z>=1893&&z<1913||z>=2740&&z<2763||z>=3940&&z<=3960||z>=4742&&z<=4767)||s===1&&z>=4400&&z<4424
+ const pack= s===-1&&(z>=1890&&z<1913||z>=2740&&z<2763||z>=3940&&z<=3960||z>=4742&&z<=4767)||s===1&&z>=4400&&z<4424
 
  return pack?'pack':cement?'cement':'armco'
 }
