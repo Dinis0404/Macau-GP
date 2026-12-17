@@ -101,11 +101,7 @@ $('#bgm').onclick=()=>{
  try{localStorage.guiaMusic=scoreOn?'on':'off'}catch{}
  syncScore()
 }
-window.addEventListener('keydown',a=>{
- if(a.repeat||a.ctrlKey||a.metaKey||a.altKey)return
- if(a.code==='KeyM')$('#bgm').click()
- else if(a.code==='KeyO'&&!inGarage)$('#sound').click()
-})
+window.addEventListener('keydown',a=>{if(a.code==='KeyM'&&!a.repeat&&!a.ctrlKey&&!a.metaKey&&!a.altKey)$('#bgm').click()})
 
 
 function start(){
@@ -117,7 +113,7 @@ function start(){
  }
  state='race';menu.hidden=true;$('#pause').textContent='暫停 Esc';enableMotor();syncScore(fresh)
 }
-function show(title,desc,btn){if(state==="pause")$("#record").textContent=choice.spec.make+" #"+choice.number+"　·　第 "+(lapIndex+1)+" / "+lapTotal+" 圈";$("#options").hidden=state==="pause";syncScore();keys.clear();document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));$('#title').textContent=title;$('#desc').textContent=state==='pause'?(touchDriver?'按住煞車倒車　·　油門轉前進':'W／↑ 油門　S／↓ 煞車倒車　Space／J／Shift 漂移　T 切換 TC　Tab／1–4 視角　Esc 繼續　R 重置 +3 秒'):desc;go.textContent=btn;menu.hidden=false}
+function show(title,desc,btn){if(state==="pause")$("#record").textContent=choice.spec.make+" #"+choice.number+"　·　第 "+(lapIndex+1)+" / "+lapTotal+" 圈";$("#options").hidden=state==="pause";syncScore();keys.clear();document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));$('#title').textContent=title;$('#desc').textContent=state==='pause'?(touchDriver?'按住煞車倒車　·　油門轉前進':'W A S D ／ 方向鍵駕駛　Space／Shift 手煞漂移　T 切換 TC　C／1–4 視角　F 駕駛席　V 追拍　B 天氣　Esc 繼續　R 重置 +3 秒'):desc;go.textContent=btn;menu.hidden=false}
 function pause(){if(state==='pause')start();else if(state==='race'){state='pause';show('比賽暫停','按 Esc / P 或下方按鈕繼續','繼續比賽');$('#pause').textContent='繼續 Esc'}}
 go.onclick=start;$('#pause').onclick=pause;window.onblur=()=>{if(state==='race')pause()}
 // Guia engine audio v1
@@ -824,7 +820,7 @@ function engineSources(){
 queueMicrotask(engineSources)
 // End Guia engine audio
 const key=k=>({KeyA:'ArrowLeft',KeyD:'ArrowRight',KeyW:'ArrowUp',KeyS:'ArrowDown'})[k]||k
-window.onkeydown=a=>{if(inGarage)return;let k=key(a.code);if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','Space','KeyJ','KeyP','Enter'].includes(k))return;a.preventDefault();if(a.repeat)return;if(k==='KeyP')pause();if(k==='Enter'&&state!=='race')start();if(state==='race')keys.add(k)}
+window.onkeydown=a=>{if(inGarage)return;let k=key(a.code);if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','Space','KeyP','Enter'].includes(k))return;a.preventDefault();if(a.repeat)return;if(k==='KeyP')pause();if(k==='Enter'&&state!=='race')start();if(state==='race')keys.add(k)}
 window.onkeyup=a=>{keys.delete(key(a.code))}
 window.addEventListener('blur',()=>keys.clear())
 document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=a=>{if(state!=="race")return;b.setPointerCapture(a.pointerId);keys.add(b.dataset.k);b.classList.add('on')};b.onlostpointercapture=()=>{keys.delete(b.dataset.k);b.classList.remove('on')}})
@@ -994,7 +990,7 @@ function moveCar(h){
  }else p.shiftHold=0
  const pose={d,x,heading},seq=p.impactSeq
  GuiaPhysics.stepVehicle(p,carParams,guiaTrack,pose,{steer,gas:go,brake,back:askReverse,
-  handbrake:held('Space')||held('ShiftLeft')||held('ShiftRight')||held('KeyJ')||analog?.handbrake,absEnabled,tcEnabled},guiaWeather,h)
+  handbrake:held('Space')||held('ShiftLeft')||held('ShiftRight')||analog?.handbrake,absEnabled,tcEnabled},guiaWeather,h)
  d=pose.d;x=pose.x;heading=pose.heading
  if(seq!==p.impactSeq){
   const i=p.lastImpact,B=GuiaPhysicsConfig.wall
@@ -1470,10 +1466,10 @@ function setGuiaWeather(id){
  rim.intensity=preset.rim
  scene.fog.color.set(preset.haze);scene.fog.density=preset.fog
  const button=$('#weather')
- button.textContent=preset.name+' [ ]'
+ button.textContent=preset.name+' B'
  button.setAttribute('aria-label',preset.full+'，切換天氣')
  button.setAttribute('aria-pressed',String(afterRain))
- button.title=preset.full+' · [ / ] 切換天氣'
+ button.title=preset.full+' · B 切換天氣，Shift+B 返回上一種'
  // Rebuild the garage reflection even while stationary.
  circuitTextureRevision++;dirty=true;sun.shadow.needsUpdate=true
 }
@@ -1483,14 +1479,11 @@ function weatherChange(step=1){
 }
 $('#weather').onclick=()=>weatherChange()
 addEventListener('keydown',e=>{
- if(e.repeat||e.metaKey||e.ctrlKey||e.altKey)return
- if(e.code==='BracketLeft'||e.code==='BracketRight'){
+ if(e.code==='KeyB'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
   if(inGarage&&pitPanel.open)return
-  e.preventDefault()
-  weatherChange(e.code==='BracketRight'?1:-1)
-  if(!inGarage&&state!=='ready')showHudToast('天氣 · '+guiaWeather.name)
- }else if(e.code==='KeyB'&&inGarage&&!pitPanel.open){
+  if(state==='race'&&e.shiftKey&&(held('ShiftLeft')||held('ShiftRight')||held('Space')||phys.handbrake||analog?.handbrake))return
   weatherChange(e.shiftKey?-1:1)
+  if(!inGarage&&state!=='ready')showHudToast('天氣 · '+guiaWeather.name)
  }
 })
 
@@ -9503,7 +9496,7 @@ return MeshoptDecoder
 // and focal length are applied to both passes. +X right, +Y up, -Z ahead.
 // Local cockpit coordinates in metres. All cameras share the same damped head pose.
 window.addEventListener('keydown',ev=>{
- if(ev.code==='KeyU'&&!ev.repeat&&!ev.altKey&&!ev.ctrlKey&&!ev.metaKey&&!inGarage&&state==='race'&&view===3){
+ if(ev.code==='KeyJ'&&!ev.repeat&&!ev.altKey&&!ev.ctrlKey&&!ev.metaKey&&!inGarage&&state==='race'&&view===3){
   ev.preventDefault();driverCell?.windscreen.wipe()
  }
 })
@@ -10246,7 +10239,7 @@ const viewNames=['跟車','車頭','高空','駕駛席']
 const seatChoice=$('#seatView')
 function setRaceView(i,remember=true){
  trackShot=false;view=i;priorView=i;syncFrame()
- $('#view').textContent=viewNames[i]+' Tab'
+ $('#view').textContent=viewNames[i]+' C'
  seatChoice.querySelector('span').textContent=viewNames[i]
  seatChoice.setAttribute('aria-label','起步視角，'+viewNames[i])
  if(remember)try{localStorage.setItem('guia73_view',String(i))}catch{}
@@ -10463,7 +10456,7 @@ function drawRaceHud(){
  else if(p.reverse)note=touchDriver?'倒車　油門轉前進':'倒車　按 W 或 ↑ 轉前進'
  else if(analog?.back)note='煞停後倒車'
  else if(reverse)note='逆向　按 R 重置'
- else if(v<.75)note=touchDriver?'按油門起步　按住煞車倒車':'W／↑ 油門　S／↓ 煞車　Space／J 漂移'
+ else if(v<.75)note=touchDriver?'按油門起步　按住煞車倒車':'WASD／方向鍵駕駛　Space／Shift 漂移　T 切換 TC'
  else if(wall)note='擦牆'
  else if(hit)note='碰撞'
  else if(!p.handbrake&&v>3&&p.brake>.25&&p.wheels.some(w=>w.slip<-.5))note='鎖輪　放鬆煞車'
@@ -10647,14 +10640,16 @@ window.addEventListener('keydown',e=>{
  }else if(k==='KeyH'&&state==='race'){
   if(trackShot)setRaceView(priorView,false)
   else{cleanFrame=!cleanFrame;syncFrame()}
- }else if(k==='Tab'&&state==='race'){
+ }else if(k==='KeyC'&&(state==='race'||state==='pause')){
   e.preventDefault();nextCamera();showHudToast('視角 · '+viewNames[view])
+ }else if(k==='KeyF'&&(state==='race'||state==='pause')){
+  e.preventDefault();setRaceView(view===3?0:3);showHudToast('視角 · '+viewNames[view])
  }else if(['Digit1','Digit2','Digit3','Digit4'].includes(k)&&(state==='race'||state==='pause')){
   e.preventDefault();setRaceView(Number(k.slice(5))-1);showHudToast('視角 · '+viewNames[view])
- }else if(k==='Digit5'&&state==='race'){
+ }else if(k==='KeyV'&&state==='race'){
   e.preventDefault()
   if(!trackShot){
-   priorView=view;view=0;trackShot=true;cleanFrame=false;$('#view').textContent='追拍 5';syncFrame()
+   priorView=view;view=0;trackShot=true;cleanFrame=false;$('#view').textContent='追拍 V';syncFrame()
    showHudToast('視角 · 追拍')
   }else{setRaceView(priorView,false);showHudToast('視角 · '+viewNames[view])}
  }else if(k==='KeyT'&&(state==='race'||state==='pause')){
@@ -10966,7 +10961,7 @@ function options(){
  $('#abs').setAttribute('aria-pressed',String(absEnabled))
  $('#tc').setAttribute('aria-pressed',String(tcEnabled))
  best=0;try{best=+readRecord(recordKey())||0}catch{}
- $('#record').textContent=best?'本模式最佳 '+timeStr(best):'Space／J 漂移　·　Tab／1–4 視角　·　R 重置（+3 秒）'
+ $('#record').textContent=best?'本模式最佳 '+timeStr(best):'Space／Shift 漂移　·　C 視角　·　F 駕駛席　·　R 重置（+3 秒）'
  $('#bestLabel').hidden=!best
  $('#homeBest').textContent=best?lapStamp(best):'未有完賽紀錄'
  $('#launch span').textContent=solo?'開始計時':'開始比賽'
@@ -11169,7 +11164,7 @@ function syncPitTools(){
   btn.title=btn.getAttribute('aria-label')+(on?'已開啟':'已關閉')
  }
  $('#pitWeather span').textContent=guiaWeather.name
- $('#pitWeather').title=guiaWeather.full+' · 選擇天氣 ([ / ])'
+ $('#pitWeather').title=guiaWeather.full+' · 選擇天氣 (B)'
  const weatherBtn=$('#pitWeather')
  weatherBtn.dataset.skyId=guiaWeather.id
  weatherBtn.querySelector('.sun').innerHTML=guiaWeather.id==='cloud'?
