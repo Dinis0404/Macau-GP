@@ -777,9 +777,11 @@ function mirrorVisibleNow(){
 }
 function renderMirror(){
  if(!mirrorVisibleNow())return
- // THREE's setViewport/setScissor take CSS pixels (it applies pixelRatio itself).
- const W=gl.domElement.clientWidth,H=gl.domElement.clientHeight
- const x0=Math.round(W*400/1120),w=Math.round(W*320/1120)
+ // GL state is in buffer pixels. The HUD paints in a 1280-wide virtual space
+ // on an 1120-wide canvas stretched over the section, which lands 1:1 on CSS
+ // pixels — so the same fractions of the GL buffer line up with the bezel.
+ const W=gl.domElement.width,H=gl.domElement.height
+ const x0=Math.round(W*400/1280),w=Math.round(W*320/1280)
  const hh=Math.round(H*118/630),y0=Math.round(H-H*126/630)
  // The main pass culls cars behind the chase camera; re-reveal the ones the
  // mirror can see. Visibility is recomputed from scratch every frame anyway.
