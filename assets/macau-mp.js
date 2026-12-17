@@ -9,7 +9,7 @@
 // locally on each side, so both ends feel the same push without desyncing.
 ;(()=>{
 'use strict'
-const CODE_CHARS='ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+const CODE_CHARS='23456789' // digits only, skipping 0/1 so codes are unambiguous to type
 const MQ_CDN='https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js'
 // Four independent public brokers; the session rotates down the list if the
 // current one refuses connections — mid-race too, without losing the room.
@@ -21,7 +21,7 @@ const MQ_URLS=[
 ]
 const T_PREFIX='macaugp26/'
 const HB_MS=4000,GUEST_TTL=15000,HOST_TTL=18000,ROSTER_MS=12000
-const MAX_PLAYERS=8,SEND_MS=66,RENDER_DELAY=130,EXTRAPOLATE=.32,TICKS_PER_M=L/6120
+const MAX_PLAYERS=8,SEND_MS=66,RENDER_DELAY=115,EXTRAPOLATE=.32,TICKS_PER_M=L/6120
 const DOTS=['#5ffbe0','#ffd24d','#ff8adf','#9dc2ff','#9fef6a','#ffa25f','#c7a2ff','#7fd7ff']
 const me={done:false,time:null}
 const players=new Map() // id -> {name,num,host,buf,latest,group,gnum,sprite,done,time,gapT}
@@ -73,8 +73,8 @@ const css=`
 #mpCard li i{width:9px;height:9px;border-radius:50%;background:#5ffbe0;flex:none}
 #mpCard li small{margin-left:auto;color:#8b99b3;font-size:11.5px}
 #mpToggles{display:flex;gap:8px;margin-top:4px}
-#mpToggles button{flex:1;font-size:12.5px;padding:8px 4px}
-#mpToggles button[aria-pressed=true]{background:#123c33;border-color:#71fce1;color:#bffce9}
+#mpToggles button{flex:1;font-size:12.5px;padding:8px 4px;background:#10151f;border:1px solid #2c3648;color:#77839a}
+#mpToggles button[aria-pressed=true]{background:#123c33;border-color:#71fce1;color:#bffce9;box-shadow:inset 0 -3px #71fce1}
 #mpStatus{min-height:18px;color:#8b99b3;font-size:12px;margin-top:8px}
 #mpStatus.err{color:#ff8585}
 #mpToast{position:fixed;left:50%;top:12%;transform:translate(-50%,-14px);z-index:60;background:#101a2cee;
@@ -95,7 +95,7 @@ box.innerHTML=`
   <label>暱稱</label><input id="mpName" maxlength="10" placeholder="車手">
   <div id="mpHome">
    <div class="row"><button id="mpCreate">開新房間</button></div>
-   <div class="row"><input id="mpCode" maxlength="5" placeholder="房間號碼" style="letter-spacing:.3em;text-transform:uppercase"><button id="mpJoin" style="flex:0 0 34%">加入房間</button></div>
+   <div class="row"><input id="mpCode" maxlength="6" inputmode="numeric" placeholder="房間號碼（6 位數字）" style="letter-spacing:.3em"><button id="mpJoin" style="flex:0 0 34%">加入房間</button></div>
   </div>
   <div id="mpRoom" hidden>
    <label>房間號碼 — 朋友輸入即可加入</label>
@@ -155,11 +155,11 @@ $m('#mpBots').onclick=()=>{if(!isHost())return;mp.room.cfg.bots=!mp.room.cfg.bot
 $m('#mpBump').onclick=()=>{if(!isHost())return;mp.room.cfg.bump=!mp.room.cfg.bump;syncCfg();renderRoom()}
 $m('#mpCreate').onclick=()=>{codeInput.value='';createRoom()}
 $m('#mpStart').onclick=()=>{if(isHost())startBroadcast()}
-$m('#mpJoin').onclick=()=>{
- const code=codeInput.value.trim().toUpperCase()
- if(!/^[A-Z0-9]{4,8}$/.test(code))return showStatus('請輸入 4-8 位房間號碼',true)
- joinRoom(code)
-}
+ $m('#mpJoin').onclick=()=>{
+  const code=codeInput.value.trim()
+  if(!/^[0-9]{4,8}$/.test(code))return showStatus('請輸入 6 位數字房間號碼',true)
+  joinRoom(code)
+ }
 codeInput.onkeydown=e=>{if(e.key==='Enter')$m('#mpJoin').click()}
 $m('#mpCopy').onclick=()=>{
  const link=location.origin+location.pathname+'?room='+mp.room.code
@@ -187,7 +187,7 @@ function loadMqtt(){
   document.head.append(s)
  })
 }
-const genCode=()=>Array.from({length:5},()=>CODE_CHARS[Math.random()*CODE_CHARS.length|0]).join('')
+const genCode=()=>Array.from({length:6},()=>CODE_CHARS[Math.random()*CODE_CHARS.length|0]).join('')
 const newId=()=>Date.now().toString(36)+Math.random().toString(16).slice(2,8)
 let mqSeq=0
 function mqOpen(room,urls){
@@ -266,7 +266,8 @@ function hostWatch(room){
 function guestWatch(room){
  room.hostWatch=setInterval(()=>{
   if(mp.room!==room)return
-  pubLobby({t:'hb'})
+  // Piggyback a timestamp ping; the host echoes it for clock offset sampling.
+  pubLobby({t:'hb',ping:now()})
   if(now()-room.lastHost>HOST_TTL){
    // Clear the orphaned retained snapshot so nobody else joins a dead room.
    try{room.mq.publish(T_PREFIX+room.code+'/lobby','',{retain:true})}catch(e){}
@@ -381,6 +382,7 @@ function hostOnMsg(msg){
    if(p.group&&p.gnum!==p.num){scene.remove(p.group);p.group=null}
    renderRoom();break}
   case 'restart':if(state!=='race')startBroadcast();break
+  case 'hb':if(msg.ping!=null)pubLobby(Object.assign({t:'pong',to:id,t0:msg.ping,th:now()}));break
   case 'done':{const p=players.get(id);if(p){p.done=true;p.time=msg.time}
    mp.room.raceOver=true
    toast(msg.name+' 完成 '+timeStr(msg.time));break}
@@ -434,7 +436,15 @@ function guestOnMsg(msg){
    if(msg.cfg.weather&&msg.cfg.weather!==guiaWeather.id&&mp.live)setGuiaWeather(msg.cfg.weather)
    renderRoom();break}
   case 'st':applyState(msg);break
-  case 'start':startMpRace(msg.cfg);break
+  case 'pong':{
+   const rtt=now()-msg.t0,off=msg.th-(msg.t0+rtt/2)
+   // Keep the lowest-RTT sample; it carries the least travel noise.
+   if(rtt<1500&&(!room.clock||rtt<room.clock.rtt))room.clock={off,rtt}
+   break}
+  case 'start':{
+   const off=room.clock?room.clock.off:0
+   const delay=Math.max(.3,Math.min(6,(msg.tGo-(now()+off))/1000))
+   startMpRace(msg.cfg,delay);break}
   case 'done':{
    const p=players.get(msg.id)
    if(p){p.done=true;p.time=msg.time}
@@ -459,8 +469,11 @@ function syncCfg(){
 function startBroadcast(){
  const room=mp.room;if(!room||!room.host)return
  room.cfg.mode=mode;room.cfg.weather=guiaWeather.id
- broadcast({t:'start',cfg:room.cfg})
- startMpRace(room.cfg)
+ // Everyone's countdown ends on the same absolute moment (host clock tGo);
+ // guests convert it through their measured clock offset.
+ const tGo=now()+3200
+ pubLobby({t:'start',cfg:room.cfg,tGo})
+ startMpRace(room.cfg,3.2)
 }
 
 // ---------- race lifecycle ----------
@@ -469,7 +482,7 @@ function gridSlot(i,total,cal=0){ // mirrors gridRace(): slot 0 is pole, total =
  const z=stationAt(-3.6-8*(row-1)-cal-.085)
  return {z,x:(row%2?3.06:-3.06)/lane(z)}
 }
-function startMpRace(cfg){
+function startMpRace(cfg,delaySec){
  const room=mp.room;if(!room)return
  room.cfg=cfg||room.cfg
  room.raceOver=false
@@ -498,6 +511,9 @@ function startMpRace(cfg){
  spawnVehicle()
  x=mine.x
  phys=newCar(0);v=0;recovery=0;resetStartingGrid()
+ // Schedule the lights-out to land on the shared start moment, not "whenever
+ // this client happened to receive the start message".
+ if(delaySec!=null)startLights=Math.max(48,Math.min(1440,Math.round(delaySec*240)))
  // Remote cars: dedicated groups so bot meshes stay untouched.
  const t0=now()
  for(const [id,p] of players){
@@ -678,6 +694,15 @@ function overlay(){
   c.beginPath();c.arc(u,v,2.4,0,6.29);c.fillStyle=p.done?'#ffd24d':col;c.fill()
  }
  c.restore()
+ // Mirror bezel, drawn on the transparent strip the WebGL pass fills.
+ if(mirrorVisibleNow()){
+  c.save();c.setTransform(k,0,0,k,0,0)
+  c.lineWidth=4;c.strokeStyle='#0d1220d2';c.strokeRect(400,6,320,118)
+  c.lineWidth=1.6;c.strokeStyle='#ffffff33';c.strokeRect(402,8,316,114)
+  c.fillStyle='#a9b4d0';c.font='bold 11px Arial';c.textAlign='left';c.textBaseline='top'
+  c.fillText('REAR · M',406,10)
+  c.restore()
+ }
 }
 
 // ---------- results screen ----------
@@ -713,12 +738,61 @@ function guardWeather(step){
  if(racing()&&isHost())syncCfg()
 }
 
+// ---------- rear-view mirror ----------
+// A scissored second pass on the WebGL canvas, top-centre, looking back along
+// the car. The HUD canvas above stays transparent there, so the strip reads
+// as a mirror. M toggles it; hidden while the start-light gantry is up.
+const mirrorCam=new T.PerspectiveCamera(26,2.7,1,630)
+let mirrorOn=true
+try{mirrorOn=localStorage.getItem('macau26mirror')!=='off'}catch{}
+addEventListener('keydown',e=>{
+ if(e.code==='KeyM'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+  mirrorOn=!mirrorOn
+  try{localStorage.setItem('macau26mirror',mirrorOn?'on':'off')}catch{}
+  toast(mirrorOn?'後視鏡：開（M 切換）':'後視鏡：關（M 切換）')
+ }
+})
+function mirrorVisibleNow(){
+ return mirrorOn&&!inGarage&&state!=='pause'&&!(startLights||t<1.35)&&!!(cars&&cars[0])
+}
+function renderMirror(){
+ if(!mirrorVisibleNow())return
+ const W=gl.domElement.width,H=gl.domElement.height
+ const x0=Math.round(W*400/1120),w=Math.round(W*320/1120)
+ const hh=Math.round(H*118/630),y0=Math.round(H-H*126/630)
+ // The main pass culls cars behind the chase camera; re-reveal the ones the
+ // mirror can see. Visibility is recomputed from scratch every frame anyway.
+ for(let j=1;j<cars.length;j++){
+  const m=cars[j],b=bots[j-1];if(!m||!b)continue
+  const gap=nearGap(b.z-d);m.visible=gap>-150&&gap<-2
+ }
+ for(const [id,p] of players){
+  if(!p.group)continue
+  if(id===meId()){p.group.visible=false;continue}
+  const s=p.interp;if(!s){p.group.visible=false;continue}
+  const gap=nearGap(s.d-d);p.group.visible=gap>-150&&gap<-2
+ }
+ const car=cars[0],hidden=car.visible
+ car.visible=false // keep our own shell out of the mirror
+ mirrorCam.aspect=w/hh
+ mirrorCam.position.copy(car.position);mirrorCam.position.y+=1.14
+ const back=new T.Vector3(0,0,1).applyQuaternion(car.quaternion)
+ mirrorCam.up.set(0,1,0)
+ mirrorCam.lookAt(mirrorCam.position.clone().add(back))
+ gl.setScissorTest(true)
+ gl.setViewport(x0,y0,w,hh);gl.setScissor(x0,y0,w,hh)
+ gl.render(scene,mirrorCam)
+ gl.setScissorTest(false)
+ gl.setViewport(0,0,W,H)
+ car.visible=hidden
+}
+
 // ---------- patch the game hooks ----------
 const origStart=start,origTick=tick,origDraw=draw,origShow=show,origToPits=toPits,origWeather=weatherChange,origSelect=showSelection
 const origRender=gl.render.bind(gl)
 gl.render=(sc,cm)=>{if(sc===scene)placeRemotes();return origRender(sc,cm)}
 tick=h=>{const before=state;origTick(h);afterTick(before)}
-draw=()=>{origDraw();overlay()}
+draw=()=>{origDraw();renderMirror();overlay()}
 show=(title,desc,btn)=>{
  if(state==='done'&&racing()&&mp.room.raceOver)[title,desc,btn]=mpResult()
  origShow(title,desc,btn)
@@ -755,7 +829,7 @@ $('#toGarage').onclick=()=>toPits()
 
 // ---------- boot ----------
 const roomParam=(new URLSearchParams(location.search).get('room')||'').trim()
-if(/^[A-Z0-9]{4,8}$/i.test(roomParam)){
+if(/^[0-9]{4,8}$/.test(roomParam)){
  // Invited via ?room=CODE — wait for the garage to settle, then join.
  setTimeout(()=>{openLobby(roomParam.toUpperCase());joinRoom(roomParam.toUpperCase())},600)
 }
