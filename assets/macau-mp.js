@@ -838,13 +838,13 @@ function overlay(){
   c.beginPath();c.arc(u,v,2.4,0,6.29);c.fillStyle=p.done?'#ffd24d':col;c.fill()
  }
  c.restore()
- // Mirror bezel, drawn on the transparent strip the WebGL pass fills.
+ // Mirror housing bezel around the cockpit inset.
  if(mirrorVisibleNow()){
   c.save();c.setTransform(k,0,0,k,0,0)
-  c.lineWidth=4;c.strokeStyle='#0d1220d2';c.strokeRect(400,6,320,118)
-  c.lineWidth=1.6;c.strokeStyle='#ffffff33';c.strokeRect(402,8,316,114)
-  c.fillStyle='#a9b4d0';c.font='bold 11px Arial';c.textAlign='left';c.textBaseline='top'
-  c.fillText('REAR · M',406,10)
+  c.lineWidth=6;c.strokeStyle='#0a0d16e0'
+  c.beginPath();(c.roundRect?c.roundRect(466,20,348,114,14):c.rect(466,20,348,114));c.stroke()
+  c.lineWidth=1.6;c.strokeStyle='#ffffff30'
+  c.beginPath();(c.roundRect?c.roundRect(471,25,338,104,10):c.rect(471,25,338,104));c.stroke()
   c.restore()
  }
 }
@@ -936,11 +936,12 @@ addEventListener('keydown',e=>{
  if(e.code==='KeyM'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
   mirrorOn=!mirrorOn
   try{localStorage.setItem('macau26mirror',mirrorOn?'on':'off')}catch{}
-  toast(mirrorOn?'後視鏡：開（M 切換）':'後視鏡：關（M 切換）')
+  toast(mirrorOn?'車內後視鏡：開，坐入駕駛席可見（M 切換）':'車內後視鏡：關（M 切換）')
  }
 })
 function mirrorVisibleNow(){
- return mirrorOn&&!inGarage&&state!=='pause'&&!(startLights||t<1.35)&&!!(cars&&cars[0])
+ // A rear-view mirror belongs to the driver's seat: cockpit view only.
+ return mirrorOn&&!inGarage&&state!=='pause'&&view===3&&!(startLights||t<1.35)&&!!(cars&&cars[0])
 }
 function renderMirror(){
  if(!mirrorVisibleNow())return
@@ -948,8 +949,8 @@ function renderMirror(){
  // on an 1120-wide canvas stretched over the section, which lands 1:1 on CSS
  // pixels — so the same fractions of the GL buffer line up with the bezel.
  const W=gl.domElement.width,H=gl.domElement.height
- const x0=Math.round(W*400/1280),w=Math.round(W*320/1280)
- const hh=Math.round(H*118/630),y0=Math.round(H-H*126/630)
+ const x0=Math.round(W*470/1280),w=Math.round(W*340/1280)
+ const hh=Math.round(H*106/630),y0=Math.round(H-H*130/630)
  // The main pass culls cars behind the chase camera; re-reveal the ones the
  // mirror can see. Visibility is recomputed from scratch every frame anyway.
  for(let j=1;j<cars.length;j++){
