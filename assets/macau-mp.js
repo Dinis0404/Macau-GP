@@ -36,6 +36,26 @@ function toast(msg,ms=2600){
  box.textContent=msg;box.classList.add('on')
  clearTimeout(toast.t);toast.t=setTimeout(()=>box.classList.remove('on'),ms)
 }
+
+// ---------- quality preset (caps the game's own adaptive resolution) ----------
+let qLevel=(()=>{try{return localStorage.getItem('macau26q')||'med'}catch{return 'med'}})()
+const Q_CAP={low:960,med:1280,high:1920}
+const Q_SHADOW={low:false,med:true,high:true}
+const Q_NAME={low:'低',med:'中',high:'高'}
+function applyQuality(){
+ const cap=Q_CAP[qLevel]||1280
+ try{
+  if(typeof renderWidth==='number'&&renderWidth>cap){renderWidth=cap;gl.setSize(cap,cap*9/16,false)}
+  gl.shadowMap.enabled=Q_SHADOW[qLevel]
+  scene.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.needsUpdate=true)})
+ }catch(e){}
+}
+function setQuality(q,quiet){
+ qLevel=q;try{localStorage.setItem('macau26q',q)}catch{}
+ applyQuality()
+ const btn=document.getElementById('mpQuality');if(btn)btn.textContent='畫質:'+Q_NAME[q]
+ if(!quiet)toast('畫質：'+Q_NAME[q])
+}
 const inRoom=()=>!!mp.room
 const racing=()=>inRoom()&&mp.live
 const meId=()=>mp.room?mp.room.me:''
@@ -48,9 +68,34 @@ const css=`
 #mpOpen{background:#0b1c2de0;border:1px solid #71fce1;color:#71fce1;border-radius:6px;
  padding:8px 13px;font-weight:bold;font-size:clamp(11px,1.05vw,15px);cursor:pointer;white-space:nowrap}
 #mpOpen:hover{border-color:#a5ffe9;color:#d8fff6}
-#mpBox{position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;
- background:#050a14cc;font:600 14px Arial,"Microsoft JhengHei",sans-serif;color:#f2f5f8}
+#mpBox{position:absolute;inset:0;z-index:40;font:600 14px Arial,"Microsoft JhengHei",sans-serif;color:#f2f5f8}
 #mpBox[hidden]{display:none!important}
+#mpHome{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#060a12f2}
+#mpPage{position:absolute;inset:0;display:grid;grid-template-columns:400px 1fr}
+#mpPage[hidden]{display:none!important}
+#mpSide{grid-row:1/3;background:#0a101cf5;border-right:1px solid #2c3648;padding:20px 22px;overflow:auto}
+#mpSide .mpHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+#mpSide .mpHead h3{margin:0;font:italic 900 26px Arial;letter-spacing:-.02em}
+#mpPage .sub{color:#93a2ba;font-size:12px;margin-top:2px}
+#mpRoomCode{font:900 26px Arial;letter-spacing:.22em;color:#ffd24d}
+#mpStage{position:relative;display:flex;flex-direction:column;justify-content:flex-end;padding:14px 26px 18px;pointer-events:none}
+#mpPick{pointer-events:auto;align-self:center;width:min(760px,96%);background:#0a101cc9;border:1px solid #2c3648;border-radius:10px;padding:12px 14px}
+#mpGoWrap{pointer-events:auto;display:flex;justify-content:center;margin-top:12px}
+#mpGoWrap button{min-width:280px}
+.mpSeg{display:flex;flex-wrap:wrap;gap:6px}
+.mpSeg button{flex:none;min-width:72px;padding:7px 10px;font-size:12.5px;background:#10151f;border:1px solid #2c3648;border-radius:8px;color:#77839a;cursor:pointer}
+.mpSeg button[aria-pressed=true]{background:#123c33;border-color:#71fce1;color:#bffce9;box-shadow:inset 0 -3px #71fce1}
+.mpSeg button[aria-pressed=true]::before{content:'✓ ';color:#71fce1}
+.mpSeg button:hover:not(:disabled){border-color:#71fce1}
+.mpSeg button:disabled{opacity:.5;cursor:default}
+.mpSeg b{align-self:center;color:#dfe6ef;font-size:13px;letter-spacing:.04em}
+#mpBrands button,#mpSeats button{flex:1 1 auto}
+#mpSeats button[aria-pressed=true]{border-color:#ffd24d;background:#241d08;color:#ffe9ad;box-shadow:inset 0 -3px #ffd24d}
+#mpSeats button[aria-pressed=true]::before{content:''}
+#mpSeats button::before{content:'● ';color:var(--c,#8b99b3)}
+#mpCarName{margin-top:8px;color:#dfe6ef;font:italic 900 16px Arial;letter-spacing:.02em}
+#mpList li .car{margin-left:8px;color:#8b99b3;font-size:12px}
+#mpBox label{display:block;color:#a9b4d0;font-size:12px;margin:12px 0 4px}
 #mpCard{position:relative;width:min(480px,92%);max-height:94%;overflow:auto;background:#0d141f;border:1px solid #3c4a63;
  border-radius:12px;padding:18px 20px;box-shadow:0 18px 60px #000c}
 #mpCard h3{margin:0 0 4px;font:italic 900 24px Arial;letter-spacing:-.02em}
@@ -68,13 +113,10 @@ const css=`
 #mpCard button.gold{background:#ffcc32;border-color:#ffcc32;color:#101828}
 #mpCard button.ghost{background:none;border-color:#3c4a63;color:#93a2ba;flex:0 0 auto;padding:10px 12px}
 #mpRoomCode{font:900 30px Arial;letter-spacing:.34em;color:#ffd24d;text-align:center;margin:6px 0 2px}
-#mpCard ul{list-style:none;margin:10px 0;padding:0}
-#mpCard li{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;background:#111a29;margin-bottom:4px}
-#mpCard li i{width:9px;height:9px;border-radius:50%;background:#5ffbe0;flex:none}
-#mpCard li small{margin-left:auto;color:#8b99b3;font-size:11.5px}
-#mpToggles{display:flex;gap:8px;margin-top:4px}
-#mpToggles button{flex:1;font-size:12.5px;padding:8px 4px;background:#10151f;border:1px solid #2c3648;color:#77839a}
-#mpToggles button[aria-pressed=true]{background:#123c33;border-color:#71fce1;color:#bffce9;box-shadow:inset 0 -3px #71fce1}
+#mpCard ul,#mpSide ul{list-style:none;margin:10px 0;padding:0}
+#mpCard li,#mpSide li{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;background:#111a29;margin-bottom:4px}
+#mpCard li i,#mpSide li i{width:9px;height:9px;border-radius:50%;background:#5ffbe0;flex:none}
+#mpCard li small,#mpSide li small{margin-left:auto;color:#8b99b3;font-size:11.5px}
 #mpStatus{min-height:18px;color:#8b99b3;font-size:12px;margin-top:8px}
 #mpStatus.err{color:#ff8585}
 #mpToast{position:fixed;left:50%;top:12%;transform:translate(-50%,-14px);z-index:60;background:#101a2cee;
@@ -84,75 +126,119 @@ const css=`
 `
 document.head.append(Object.assign(document.createElement('style'),{id:'mpStyle',textContent:css}))
 
-// ---------- lobby dialog ----------
+// ---------- lobby: full-page hall ----------
 const box=document.createElement('div')
 box.id='mpBox';box.hidden=true
 box.innerHTML=`
- <div id="mpCard">
-  <button id="mpClose" aria-label="關閉" style="position:absolute;right:14px;top:12px;background:none;border:none;color:#8b99b3;font-size:22px;cursor:pointer;flex:none;padding:4px 8px">×</button>
-  <h3>澳門 GT 盃 <b>聯機</b></h3>
-  <div class="sub">同朋友較量圈速 · 東望洋 6.120 km</div>
-  <label>暱稱</label><input id="mpName" maxlength="10" placeholder="車手">
-  <div id="mpHome">
+ <div id="mpHome">
+  <div id="mpCard">
+   <button id="mpClose" aria-label="關閉" style="position:absolute;right:14px;top:12px;background:none;border:none;color:#8b99b3;font-size:22px;cursor:pointer;flex:none;padding:4px 8px">×</button>
+   <h3>澳門 GT 盃 <b>聯機</b></h3>
+   <div class="sub">同朋友較量圈速 · 東望洋 6.120 km</div>
+   <label>暱稱</label><input id="mpName" maxlength="10" placeholder="車手">
    <div class="row"><button id="mpCreate">開新房間</button></div>
    <div class="row"><input id="mpCode" maxlength="6" inputmode="numeric" placeholder="房間號碼（6 位數字）" style="letter-spacing:.3em"><button id="mpJoin" style="flex:0 0 34%">加入房間</button></div>
+   <div id="mpStatusHome"></div>
   </div>
-  <div id="mpRoom" hidden>
-   <label>房間號碼 — 朋友輸入即可加入</label>
-   <div id="mpRoomCode"></div>
-   <div class="row"><button id="mpCopy">複製邀請連結</button><button id="mpLeave" class="ghost">離開</button></div>
-   <label>車手（車庫內揀車即時生效）</label><ul id="mpList"></ul>
-   <div id="mpToggles">
-    <button id="mpBots" aria-pressed="true">AI 車：開</button>
-    <button id="mpBump" aria-pressed="true">碰撞：開</button>
+ </div>
+ <div id="mpPage" hidden>
+  <div id="mpSide">
+   <div class="mpHead">
+    <div><h3>聯機大廳</h3><div class="sub">東望洋 6.120 km · 澳門</div></div>
+    <div id="mpRoomCode"></div>
    </div>
-   <div id="mpStartWrap" class="row" style="margin-top:10px"><button id="mpStart" class="gold">開始比賽</button></div>
+   <div class="row"><button id="mpCopy">複製邀請連結</button><button id="mpLeave" class="ghost">離開房間</button></div>
+   <label>車手（人人都可以喺右邊揀車，即時生效）</label>
+   <ul id="mpList"></ul>
+   <label>賽制</label><div id="mpFmt" class="mpSeg"></div>
+   <label>AI 車數量</label><div id="mpCnt" class="mpSeg"></div>
+   <label>場地天氣</label><div id="mpWx" class="mpSeg"></div>
+   <label>碰撞</label><div id="mpBumpRow" class="mpSeg"></div>
+   <div id="mpStatusSide"></div>
   </div>
-  <div id="mpStatus"></div>
+  <div id="mpStage">
+   <div id="mpPick">
+    <div id="mpBrands" class="mpSeg"></div>
+    <div id="mpSeats" class="mpSeg"></div>
+    <div id="mpCarName"></div>
+   </div>
+   <div id="mpGoWrap"><button id="mpStart" class="gold">開始比賽</button></div>
+  </div>
  </div>`
 document.body.append(box)
-const $m=q=>box.querySelector(q),status=$m('#mpStatus')
+const $m=q=>box.querySelector(q)
 const nameInput=$m('#mpName'),codeInput=$m('#mpCode')
 try{nameInput.value=localStorage.getItem('macauMpName')||''}catch{}
 nameInput.onchange=()=>{try{localStorage.setItem('macauMpName',nameInput.value.trim())}catch{}}
 const myName=()=>(nameInput.value.trim()||'車手').slice(0,10)
-const fmt=cfg=>(cfg.mode===1?'正賽 16 圈':'快賽 1 圈')+' · '+(cfg.bots?'AI 18 車':'純人類')+' · '+(cfg.bump?'碰撞':'幽靈')
+const fmt=cfg=>(cfg.mode===1?'正賽 16 圈':'快賽 1 圈')+' · AI×'+(cfg.count!=null?cfg.count:17)+' · '+(cfg.bump?'碰撞':'幽靈車')
 
+function showHome(){$m('#mpHome').hidden=false;$m('#mpPage').hidden=true}
+function showPage(){
+ if(box.hidden)return // data-only refresh while the hall stays closed
+ $m('#mpHome').hidden=true;$m('#mpPage').hidden=false
+ if(inGarage)try{$('#garage').hidden=true}catch(e){}
+ renderPicker()
+}
 function openLobby(prefill){
  box.hidden=false
  lockButtons(false)
  if(prefill)codeInput.value=prefill
- status.className='';status.textContent=inRoom()?'':'開新房間，或輸入朋友嘅房間號碼'
+ if(inRoom())showPage();else{showHome();showStatus('開新房間，或輸入朋友嘅房間號碼')}
  renderRoom()
 }
-function closeLobby(){box.hidden=true}
+function closeLobby(){
+ box.hidden=true
+ if(inGarage&&!racing())try{$('#garage').hidden=false}catch(e){}
+}
 $m('#mpClose').onclick=closeLobby
-addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden)closeLobby()})
-function showStatus(msg,err){status.className=err?'err':'';status.textContent=msg||''}
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden&&state!=='race')closeLobby()})
+function showStatus(msg,err){
+ const cls=err?'err':'',text=msg||''
+ for(const id of ['#mpStatusHome','#mpStatusSide']){
+  const el=$m(id);if(el){el.className=cls;el.textContent=text}
+ }
+}
+function segRows(el,items,active,enabled,cb){
+ el.innerHTML=items.map((t,i)=>'<button data-i="'+i+'" '+(enabled?'':'disabled')+' aria-pressed="'+(i===active)+'">'+esc(t)+'</button>').join('')
+ ;[...el.children].forEach((b,i)=>b.onclick=()=>{if(enabled)cb(i)})
+}
+function renderPicker(){
+ const brands=$m('#mpBrands'),seats=$m('#mpSeats'),nameEl=$m('#mpCarName')
+ brands.innerHTML=garage.map(s=>'<button data-id="'+s.id+'" aria-pressed="'+(s.id===carSpec.id)+'">'+esc(s.make)+'</button>').join('')
+ ;[...brands.children].forEach(b=>b.onclick=()=>{selectMake(Number(b.dataset.id));renderPicker()})
+ const seatsOf=roster.filter(r=>r.spec.id===carSpec.id)
+ seats.innerHTML=seatsOf.map(e=>'<button data-n="'+e.number+'" aria-pressed="'+(e.number===choice.number)+'" style="--c:#'+e.color.toString(16).padStart(6,'0')+'">'+number26(e.number)+' '+esc(e.driver)+'</button>').join('')
+ ;[...seats.children].forEach(b=>b.onclick=()=>{const e=roster.find(q=>q.number===Number(b.dataset.n));if(e)showSelection(e);renderPicker()})
+ nameEl.textContent=carSpec.make+' '+carSpec.model+' · '+number26(choice.number)+' '+choice.driver
+}
 function renderRoom(){
  const room=mp.room
- $m('#mpHome').hidden=!!room
- $m('#mpRoom').hidden=!room
- if(!room)return
+ if(!room){showHome();return}
+ showPage()
  $m('#mpRoomCode').textContent=room.code
  const hostOpen=room.host
- $m('#mpBots').disabled=$m('#mpBump').disabled=!hostOpen
- $m('#mpBots').textContent='AI 車：'+(room.cfg.bots?'開':'關')
- $m('#mpBump').textContent='碰撞：'+(room.cfg.bump?'開':'關')
- $m('#mpToggles').style.display=hostOpen?'flex':'none'
  const rows=[...players.entries()].map(([id,p])=>{
+  const e=roster.find(q=>q.number===p.num)
   const tag=p.done?'完成 '+timeStr(p.time):racing()?'比賽中':'準備'
-  return '<li><i></i><b>'+esc(p.name)+'</b> <span style="color:#8b99b3;font-size:12px">'+number26(p.num)+' 號車</span><small>'+esc(tag)+'</small></li>'
+  return '<li><i></i><b>'+esc(p.name)+(id===room.me?'（你）':'')+'</b><span class="car">'+esc((e?e.spec.make+' ':'')+number26(p.num))+'</span><small>'+esc(tag)+'</small></li>'
  })
  $m('#mpList').innerHTML=rows.join('')
- $m('#mpStartWrap').style.display=hostOpen?'flex':'none'
+ segRows($m('#mpFmt'),['快賽 1 圈','正賽 16 圈'],room.cfg.mode,hostOpen,i=>{mode=i;options();syncCfg();renderRoom()})
+ segRows($m('#mpWx'),skyPresets.map(s=>s.full),skyPresets.findIndex(s=>s.id===room.cfg.weather),hostOpen,i=>{setGuiaWeather(skyPresets[i].id);syncCfg();renderRoom()})
+ segRows($m('#mpBumpRow'),['幽靈車（互穿）','碰撞（推撞）'],room.cfg.bump?1:0,hostOpen,i=>{room.cfg.bump=i===1;syncCfg();renderRoom()})
+ const cnt=$m('#mpCnt')
+ if(hostOpen){
+  cnt.innerHTML='<button id="mpCntM">−</button><b id="mpCntV">AI 車 ×'+room.cfg.count+'</b><button id="mpCntP">＋</button>'
+  const set=n=>{room.cfg.count=Math.max(0,Math.min(17,n));syncCfg();renderRoom()}
+  $m('#mpCntM').onclick=()=>set(room.cfg.count-3)
+  $m('#mpCntP').onclick=()=>set(room.cfg.count+3)
+ }else cnt.innerHTML='<b>AI 車 ×'+room.cfg.count+'</b><span style="color:#77839a;font-size:12px">（房主設定）</span>'
  $m('#mpStart').textContent=racing()?'重新開始':'開始比賽'
  $m('#mpStart').disabled=!hostOpen
- if(!hostOpen)showStatus('等待房主開始比賽…（格式：'+fmt(room.cfg)+'）')
- else showStatus(racing()?'比賽結束後可再賽':'格式：'+fmt(room.cfg)+' · 揀好車同天氣就開')
+ if(!hostOpen)showStatus('等待房主開始比賽…（'+fmt(room.cfg)+'）')
+ else showStatus(racing()?'上一場結束，可以再賽':'執好車、設定好一切，按開始（'+fmt(room.cfg)+'）')
 }
-$m('#mpBots').onclick=()=>{if(!isHost())return;mp.room.cfg.bots=!mp.room.cfg.bots;syncCfg();renderRoom()}
-$m('#mpBump').onclick=()=>{if(!isHost())return;mp.room.cfg.bump=!mp.room.cfg.bump;syncCfg();renderRoom()}
 $m('#mpCreate').onclick=()=>{codeInput.value='';createRoom()}
 $m('#mpStart').onclick=()=>{if(isHost())startBroadcast()}
  $m('#mpJoin').onclick=()=>{
@@ -167,15 +253,34 @@ $m('#mpCopy').onclick=()=>{
 }
 $m('#mpLeave').onclick=leaveRoom
 
-// garage entry button
+// garage entry buttons: quality cycle + multiplayer
 function garageButton(){
  const host=$('#garageActions')||document.querySelector('#garage')
  if(!host)return
+ const q=document.createElement('button')
+ q.id='mpQuality';q.textContent='畫質:'+Q_NAME[qLevel]
+ q.onclick=()=>setQuality(qLevel==='low'?'med':qLevel==='med'?'high':'low')
+ host.append(q)
  const btn=document.createElement('button')
  btn.id='mpOpen';btn.textContent='🌐 聯機';btn.onclick=()=>openLobby()
  host.append(btn)
 }
 garageButton()
+setQuality(qLevel,true)
+// The game's adaptive resolution may raise renderWidth above the cap; clamp it.
+const origAdapt=adapt
+adapt=dt=>{origAdapt(dt);const cap=Q_CAP[qLevel]||1280;if(typeof renderWidth==='number'&&renderWidth>cap){renderWidth=cap;gl.setSize(cap,cap*9/16,false)}}
+
+// ---------- keys: ESC pauses (or leaves the lobby page), Tab shows standings ----------
+let boardOn=false
+addEventListener('keydown',e=>{
+ if(e.key==='Tab'&&!e.repeat&&state==='race'&&!inGarage){e.preventDefault();boardOn=true}
+ else if(e.key==='Escape'&&!e.repeat){
+  if(state==='race')pause()
+  else if(!box.hidden)closeLobby()
+ }
+})
+addEventListener('keyup',e=>{if(e.key==='Tab')boardOn=false})
 
 // ---------- networking (MQTT relay through EMQX's public broker) ----------
 function loadMqtt(){
@@ -280,7 +385,7 @@ function createRoom(){
  lockButtons(true)
  loadMqtt().then(()=>{
   const room=mp.room={code:genCode(),host:true,me:newId(),hostId:null,order:[],lastHost:now(),
-   cfg:{bots:true,bump:true,mode,weather:guiaWeather.id}}
+   cfg:{count:17,bump:true,mode,weather:guiaWeather.id}}
   room.hostId=room.me
   players.clear()
   players.set(room.me,{name:myName(),num:choice.number,host:true,latest:null,buf:[],done:false,time:null,seen:now()})
@@ -435,7 +540,7 @@ function guestOnMsg(msg){
   case 'cfg':{
    room.cfg=msg.cfg
    room.lastHost=now()
-   if(msg.cfg.weather&&msg.cfg.weather!==guiaWeather.id&&mp.live)setGuiaWeather(msg.cfg.weather)
+   if(msg.cfg.weather&&msg.cfg.weather!==guiaWeather.id)setGuiaWeather(msg.cfg.weather)
    renderRoom();break}
   case 'st':applyState(msg);break
   case 'pong':{
@@ -516,10 +621,12 @@ function startMpRace(cfg,delaySec){
  lapIndex=0;lapTotal=mode===1?16:1
  reset();clearTrails();resetClock()
  const order=room.order,meIdx=order.indexOf(room.me)
- const total=order.length+(room.cfg.bots?17:0)
+ const total=order.length+count
  // Rebuild remote groups (livery may have changed in the garage).
  for(const p of players.values())if(p.group){scene.remove(p.group);p.group=null}
- cars=[displayCar,...(room.cfg.bots?fleet.filter(q=>q!==displayCar):[])]
+ const pool=fleet.filter(q=>q!==displayCar)
+ const count=Math.max(0,Math.min(17,room.cfg.count|0))
+ cars=[displayCar,...pool.slice(0,count)]
  for(const q of cars)scene.add(q)
  bots=cars.slice(1).map((q,k)=>{ // bots fill the front of the grid, humans the rear blocks
   const g=gridSlot(k,total,calibration[q.entry.spec.id][3])
@@ -758,6 +865,49 @@ function guardWeather(step){
  if(racing()&&isHost())syncCfg()
 }
 
+// ---------- TAB standings ----------
+// Live ordering of the whole field: humans by lap/progress (finishers by
+// time), AI cars by their track position. Gaps shown in metres.
+function drawBoard(){
+ const rows=[]
+ const myProg=lapIndex*L+d
+ for(const [id,p] of players){
+  const mine=id===meId()
+  const e=roster.find(q=>q.number===p.num)
+  const prog=p.done?lapTotal*L+1e6-Math.min(p.time||0,9999):(mine?myProg:(p.latest?p.latest.lap*L+p.latest.d:-1e9))
+  rows.push({prog,name:p.name+(mine?'（你）':''),car:(e?e.spec.make+' ':'')+number26(p.num),done:p.done,time:p.time,mine})
+ }
+ for(let j=0;j<bots.length;j++){
+  const b=bots[j],e=cars[j+1]&&cars[j+1].entry
+  if(!b||!e)continue
+  rows.push({prog:b.z,name:e.driver,car:e.spec.make+' '+number26(e.number)})
+ }
+ rows.sort((a,b)=>b.prog-a.prog)
+ const k=c.canvas.width/1280
+ c.save();c.setTransform(k,0,0,k,0,0)
+ const x=430,y=60,w=420,rh=17
+ c.fillStyle='#0c1220e8';c.fillRect(x,y,w,30+rows.length*rh)
+ c.fillStyle='#71fce1';c.fillRect(x,y,3,30+rows.length*rh)
+ c.textAlign='left';c.textBaseline='middle'
+ c.fillStyle='#71fce1';c.font='bold 13px Arial'
+ c.fillText('排名 · 按住 TAB',x+12,y+15)
+ rows.forEach((r,i)=>{
+  const yy=y+36+i*rh
+  if(r.mine){c.fillStyle='#1b4a3dcc';c.fillRect(x+1,yy-8,w-2,rh)}
+  c.textAlign='left'
+  c.fillStyle=r.mine?'#bffce9':'#dfe6ef';c.font=(r.mine?'bold ':'')+'12px Arial'
+  c.fillText((i+1)+'  '+r.name.slice(0,12),x+12,yy)
+  c.fillStyle='#8b99b3';c.font='11px Arial'
+  c.fillText(r.car.slice(0,20),x+158,yy)
+  c.textAlign='right'
+  const gapT=r.prog-myProg
+  const label=r.done?timeStr(r.time):(i===0&&Math.abs(gapT)>900)?'—':(gapT>=0?'+':'−')+Math.round(Math.abs(gapT)*0.9879)+'m'
+  c.fillStyle=r.done?'#ffd24d':'#c8d2e0'
+  c.fillText(label,x+w-12,yy)
+ })
+ c.restore()
+}
+
 // ---------- rear-view mirror ----------
 // A scissored second pass on the WebGL canvas, top-centre, looking back along
 // the car. The HUD canvas above stays transparent there, so the strip reads
@@ -815,7 +965,7 @@ const origStart=start,origTick=tick,origDraw=draw,origShow=show,origToPits=toPit
 const origRender=gl.render.bind(gl)
 gl.render=(sc,cm)=>{if(sc===scene)placeRemotes();return origRender(sc,cm)}
 tick=h=>{const before=state;origTick(h);afterTick(before)}
-draw=()=>{origDraw();renderMirror();overlay()}
+draw=()=>{origDraw();renderMirror();overlay();if(boardOn&&state==='race'&&!inGarage)drawBoard()}
 show=(title,desc,btn)=>{
  if(state==='done'&&racing()&&mp.room.raceOver)[title,desc,btn]=mpResult()
  origShow(title,desc,btn)
