@@ -1,27 +1,20 @@
 // Macau GP — online multiplayer add-on. Loaded by index.html right after the
 // game script; the original game file is untouched, so its SRI hash stays valid.
-// P2P over WebRTC data channels (PeerJS public broker), one host per room.
-// Each client simulates its own car and broadcasts a compact track-space state
-// (d, x, heading, speed) at ~20 Hz; remote cars are rendered like bots from an
+// Traffic relays through EMQX's public MQTT broker (reachable from Macau,
+// mainland China and most carrier networks alike — no NAT punching involved).
+// The host publishes a retained room snapshot, so joining shows the lobby
+// instantly; each client simulates its own car and broadcasts a compact
+// track-space state at ~15 Hz; remote cars are rendered like bots from an
 // interpolated buffer. Human-vs-human contact reuses the bot collision model
 // locally on each side, so both ends feel the same push without desyncing.
 ;(()=>{
 'use strict'
 const CODE_CHARS='ABCDEFGHJKMNPQRSTUVWXYZ23456789'
-const PEER_CDN='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js'
-const ROOM_PREFIX='macaugp26-'
-// STUN covers most home networks; the open TURN relays rescue symmetric-NAT
-// links (common on mobile carriers) where direct P2P cannot punch through.
-const PEER_ICE={config:{iceServers:[
- {urls:'stun:stun.l.google.com:19302'},
- {urls:'stun:global.stun.twilio.com:3478'},
- {urls:'stun:stun.cloudflare.com:3478'},
- {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
- {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
- {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
-]}}
-const NET_ERRS=['network','server-error','socket-error','socket-closed']
-const MAX_PLAYERS=8,SEND_MS=50,RENDER_DELAY=130,EXTRAPOLATE=.32,TICKS_PER_M=L/6120
+const MQ_CDN='https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js'
+const MQ_URLS=['wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081']
+const T_PREFIX='macaugp26/'
+const HB_MS=4000,GUEST_TTL=15000,HOST_TTL=18000,ROSTER_MS=12000
+const MAX_PLAYERS=8,SEND_MS=66,RENDER_DELAY=130,EXTRAPOLATE=.32,TICKS_PER_M=L/6120
 const DOTS=['#5ffbe0','#ffd24d','#ff8adf','#9dc2ff','#9fef6a','#ffa25f','#c7a2ff','#7fd7ff']
 const me={done:false,time:null}
 const players=new Map() // id -> {name,num,host,buf,latest,group,gnum,sprite,done,time,gapT}
@@ -177,147 +170,139 @@ function garageButton(){
 }
 garageButton()
 
-// ---------- networking ----------
-function loadPeer(){
- if(window.Peer)return Promise.resolve(window.Peer)
+// ---------- networking (MQTT relay through EMQX's public broker) ----------
+function loadMqtt(){
+ if(window.mqtt)return Promise.resolve(window.mqtt)
  return new Promise((ok,no)=>{
   const s=document.createElement('script')
-  s.src=PEER_CDN;s.onload=()=>window.Peer?ok(window.Peer):no(Error('PeerJS 載入失敗'))
-  s.onerror=()=>no(Error('無法連接 PeerJS CDN'))
+  s.src=MQ_CDN;s.onload=()=>window.mqtt?ok(window.mqtt):no(Error('MQTT 載入失敗'))
+  s.onerror=()=>no(Error('無法連接 MQTT CDN'))
   document.head.append(s)
  })
 }
 const genCode=()=>Array.from({length:5},()=>CODE_CHARS[Math.random()*CODE_CHARS.length|0]).join('')
-function wire(conn,onMsg){
- conn.__lastRcv=now()
- conn.on('data',d=>{conn.__lastRcv=now();try{onMsg(d&&d.t?d:{t:'?',d})}catch(e){}})
- // A closed tab dies without a graceful close frame; watch the heartbeat instead.
- const keep=setInterval(()=>{
-  if(!conn.open){clearInterval(keep);return}
-  if(now()-conn.__lastRcv>12000){
-   clearInterval(keep)
-   try{conn.close()}catch{}
-   handleDeath(conn)
-   return
-  }
-  send(conn,{t:'ping'})
- },3000)
- conn.on('close',()=>clearInterval(keep))
-}
-function handleDeath(conn){
- const room=mp.room;if(!room)return
- if(room.host)hostDrop(conn.peer)
- else if(conn.peer===room.hostId&&mp.room===room){
-  teardown();toast('房主離開，房間已解散');openLobby()
- }
-}
-function send(conn,msg){try{conn.send(msg)}catch(e){}}
-// Mobile browsers kill the signaling WebSocket within seconds of the tab being
-// backgrounded, which strands the room and stalls every later join attempt.
-// Keep the socket alive and re-establish it on return to the foreground.
-function keepSignaling(peer,room){
- const poke=()=>{
-  if(mp.room!==room||peer.destroyed)return
-  if(peer.disconnected){
-   showStatus(room.host?'訊號服務暫斷，重連中…（返入遊戲頁面會自動恢復）':'訊號服務重連中…')
-   try{peer.reconnect()}catch(e){}
-  }
- }
- room.poke=poke
- peer.on('disconnected',poke)
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)poke()})
- const iv=setInterval(()=>{
-  if(mp.room!==room||peer.destroyed){clearInterval(iv);return}
-  if(peer.disconnected)poke()
- },8000)
- peer.on('open',()=>{
-  if(mp.room===room)showStatus(room.host?'房間已開 · 等待車手加入':'已加入房間 '+room.code)
+const newId=()=>Date.now().toString(36)+Math.random().toString(16).slice(2,8)
+let mqSeq=0
+function mqOpen(room){
+ return new Promise((ok,no)=>{
+  const client=window.mqtt.connect(MQ_URLS,{
+   clientId:'mgp26_'+room.me+'_'+(mqSeq++),
+   keepalive:30,clean:true,reconnectPeriod:2500,connectTimeout:9000
+  })
+  room.mq=client
+  let settled=false
+  const done=fn=>{if(!settled){settled=true;fn()}}
+  client.on('connect',()=>{
+   client.subscribe(T_PREFIX+room.code+'/#')
+   if(!settled){settled=true;ok(client)}
+   mqRoomRefresh(room) // re-arm the retained snapshot (covers broker restarts)
+  })
+  client.on('message',(topic,payload)=>{
+   if(mp.room!==room)return
+   const pre=T_PREFIX+room.code+'/'
+   if(!topic.startsWith(pre))return
+   let msg;try{msg=JSON.parse(payload.toString())}catch(e){return}
+   if(!msg||!msg.t||msg.id===room.me)return
+   if(room.host){const p=players.get(msg.id);if(p)p.seen=now()}
+   if(msg.host)room.lastHost=now()
+   if(msg.to&&msg.to!==room.me)return
+   if(room.host)hostOnMsg(msg);else guestOnMsg(msg)
+  })
+  client.on('reconnect',()=>{if(mp.room===room&&!room.host)showStatus('訊號重連中…')})
+  client.on('offline',()=>{if(mp.room===room)showStatus('訊號服務暫斷，自動重連中…')})
+  client.on('error',err=>done(()=>no(err)))
+  setTimeout(()=>done(()=>{try{client.end(true)}catch{}no(Error('連接 MQTT 伺服器超時（broker.emqx.io）'))}),12000)
  })
 }
-function broadcast(msg,except){
- for(const [id,conn] of mp.room.conns)if(id!==except)send(conn,msg)
+const pub=(tail,msg,retain)=>{
+ const r=mp.room;if(!r||!r.mq)return
+ try{r.mq.publish(T_PREFIX+r.code+'/'+tail,msg===''?'':JSON.stringify(msg),{qos:0,retain:!!retain})}catch(e){}
 }
-function toHost(msg){const c=mp.room.conns.get(mp.room.hostId);if(c)send(c,msg)}
-
+const pubLobby=(msg,retain)=>{const r=mp.room;if(!r)return;msg.id=r.me;pub('lobby',msg,retain)}
+const pubData=msg=>pub('relay/'+(mp.room?mp.room.me:'x'),msg)
+function broadcast(msg){pubLobby(msg)}
+function toHost(msg){const r=mp.room;if(r)pubLobby(Object.assign({to:r.hostId},msg))}
+// Retained room snapshot: joining shows the lobby even before any handshake.
+function mqRoomRefresh(room){
+ if(!room||!room.host)return
+ room.rosterAt=now()
+ pubLobby({t:'room',code:room.code,cfg:room.cfg,order:room.order,list:playersSnapshot(),host:room.me},true)
+}
+function hostWatch(room){
+ room.hbTimer=setInterval(()=>{
+  if(mp.room!==room)return
+  pubLobby({t:'hb',host:true})
+  const nowT=now()
+  for(const [id,p] of players)if(!p.host&&(!p.seen||nowT-p.seen>GUEST_TTL))hostDrop(id,true)
+  if(room.rosterAt&&nowT-room.rosterAt>ROSTER_MS)mqRoomRefresh(room)
+ },HB_MS)
+}
+function guestWatch(room){
+ room.hostWatch=setInterval(()=>{
+  if(mp.room!==room)return
+  pubLobby({t:'hb'})
+  if(now()-room.lastHost>HOST_TTL){
+   // Clear the orphaned retained snapshot so nobody else joins a dead room.
+   try{room.mq.publish(T_PREFIX+room.code+'/lobby','',{retain:true})}catch(e){}
+   teardown();toast('同房主失去聯絡，房間已解散');openLobby()
+  }
+ },HB_MS)
+}
 function createRoom(){
- showStatus('連接訊號服務…')
+ showStatus('連接 MQTT 伺服器…')
  lockButtons(true)
- loadPeer().then(Peer=>{
-  const code=genCode(),peer=new Peer(ROOM_PREFIX+code,Object.assign({debug:0},PEER_ICE))
-  const room=mp.room={code,host:true,peer,me:'',hostId:ROOM_PREFIX+code,conns:new Map(),order:[],cfg:{bots:true,bump:true,mode,weather:guiaWeather.id}}
-  peer.on('open',id=>{
-   room.me=id;room.order=[id]
-   players.set(id,{name:myName(),num:choice.number,host:true,latest:null,buf:[],done:false,time:null})
+ loadMqtt().then(()=>{
+  const room=mp.room={code:genCode(),host:true,me:newId(),hostId:null,order:[],lastHost:now(),
+   cfg:{bots:true,bump:true,mode,weather:guiaWeather.id}}
+  room.hostId=room.me
+  players.clear()
+  players.set(room.me,{name:myName(),num:choice.number,host:true,latest:null,buf:[],done:false,time:null,seen:now()})
+  room.order=[room.me]
+  return mqOpen(room).then(()=>{
    lockButtons(false);showStatus('房間已開 · 等待車手加入')
+   mqRoomRefresh(room)
+   hostWatch(room)
    renderRoom()
   })
-  peer.on('connection',conn=>{
-   conn.on('open',()=>{
-    wire(conn,msg=>hostOnMsg(conn,msg))
-    room.conns.set(conn.peer,conn)
-   })
-   conn.on('close',()=>hostDrop(conn.peer))
-   conn.on('error',()=>hostDrop(conn.peer))
-  })
-  peer.on('error',e=>{
-   if(e.type==='unavailable-id'){peer.destroy();mp.room=null;createRoom();return}
-   if(NET_ERRS.includes(e.type)){if(room.poke)room.poke();return}
-   failRoom('訊號服務錯誤：'+(e.type||e.message))
-  })
-  keepSignaling(peer,room)
  }).catch(e=>failRoom(e.message))
 }
-function hostDrop(id){
- const room=mp.room;if(!room||!room.conns.has(id))return
- room.conns.delete(id)
- const i=room.order.indexOf(id);if(i>-1)room.order.splice(i,1)
+function hostDrop(id,timedOut){
+ const room=mp.room;if(!room||!players.has(id))return
  const p=players.get(id)
  players.delete(id)
+ const i=room.order.indexOf(id);if(i>-1)room.order.splice(i,1)
  if(p&&p.group)scene.remove(p.group)
+ mqRoomRefresh(room)
  broadcast({t:'bye',id})
- toast((p?p.name:'車手')+' 離開咗房間')
+ toast((p?p.name:'車手')+(timedOut?' 失咗聯':' 離開咗房間'))
  renderRoom()
 }
 function joinRoom(code){
- const name=myName()
- showStatus('連接訊號服務…')
+ showStatus('連接 MQTT 伺服器…')
  lockButtons(true)
- loadPeer().then(Peer=>{
-  const peer=new Peer(Object.assign({debug:0},PEER_ICE))
-  const room=mp.room={code,host:false,peer,me:'',hostId:ROOM_PREFIX+code,conns:new Map(),order:[],cfg:null}
-  peer.on('open',id=>{
-   room.me=id
-   const conn=peer.connect(room.hostId,{reliable:true,serialization:'json'})
-   room.conns.set(room.hostId,conn)
-   wire(conn,msg=>guestOnMsg(conn,msg))
-   conn.on('open',()=>send(conn,{t:'hi',name,num:choice.number}))
-   conn.on('close',()=>{if(mp.room===room){teardown();toast('房主離開，房間已解散');openLobby()}})
-   showStatus('加入房間 '+code+' …（建立 P2P 連線）')
-   // Show the ICE negotiation stage so a stall is never silent.
-   const pc=conn.peerConnection
-   const iceTag={checking:'協商中…',connected:'已接通 ✓',completed:'已接通 ✓',failed:'直連失敗，改試中繼…',disconnected:'連線不穩…'}
-   if(pc)pc.oniceconnectionstatechange=()=>{
-    if(mp.room!==room)return
-    const tag=iceTag[pc.iceConnectionState]
-    if(tag)showStatus('加入房間 '+code+' …（'+tag+'）')
-   }
-   // Never hang forever: after 25s without a live channel, say so clearly.
+ loadMqtt().then(()=>{
+  const room=mp.room={code,host:false,me:newId(),hostId:null,order:[],cfg:null,lastHost:now()}
+  return mqOpen(room).then(()=>{
    room.stall=setTimeout(()=>{
-    if(mp.room===room&&!room.cfg&&!conn.open)
-     failRoom('25 秒未能接通房主。多數係網絡阻隔或房主頁面被手機暫停：請房主返入遊戲頁面開返房間，或雙方改用流動數據、避免公共 WiFi／VPN 再試。')
+    if(mp.room===room&&!room.cfg)
+     failRoom('25 秒都未搵到房間 '+code+'。可能房號打錯，或者房主已離開遊戲頁面 — 請房主開返房間，或重新出邀請連結再試。')
    },25000)
+   guestWatch(room)
+   toHost({t:'hi',name:myName(),num:choice.number})
   })
-  peer.on('error',e=>{
-   if(e.type==='peer-unavailable')failRoom('搵唔到房間 '+code+' — 房主可能已離開遊戲頁面。請房主返入遊戲開返房間，或核對房號再試')
-   else if(NET_ERRS.includes(e.type)){if(room.poke)room.poke();return}
-   else failRoom('訊號服務錯誤：'+(e.type||e.message))
-  })
-  keepSignaling(peer,room)
  }).catch(e=>failRoom(e.message))
 }
 function failRoom(msg){
  lockButtons(false);showStatus(msg,true)
- if(mp.room){try{if(mp.room.stall)clearTimeout(mp.room.stall)}catch{}try{mp.room.peer.destroy()}catch{}mp.room=null}
+ if(mp.room){
+  const r=mp.room
+  for(const p of players.values())if(p.group)scene.remove(p.group)
+  try{if(r.stall)clearTimeout(r.stall)}catch{}
+  try{if(r.hbTimer)clearInterval(r.hbTimer)}catch{}
+  try{if(r.hostWatch)clearInterval(r.hostWatch)}catch{}
+  try{r.mq.end(true)}catch{}
+  players.clear();mp.room=null;mp.live=false
+ }
 }
 function lockButtons(on){$m('#mpCreate').disabled=$m('#mpJoin').disabled=on}
 function leaveRoom(){
@@ -328,45 +313,52 @@ function leaveRoom(){
 function teardown(){
  const room=mp.room
  if(room){
-  for(const conn of room.conns.values()){send(conn,{t:'bye',id:room.me});try{conn.close()}catch{}}
-  try{room.peer.destroy()}catch{}
+  if(room.stall)clearTimeout(room.stall)
+  if(room.hbTimer)clearInterval(room.hbTimer)
+  if(room.hostWatch)clearInterval(room.hostWatch)
+  if(room.mq){
+   if(room.host){try{room.mq.publish(T_PREFIX+room.code+'/lobby','',{retain:true})}catch(e){}try{pubLobby({t:'closed'})}catch(e){}}
+   else{try{pubLobby({t:'bye'})}catch(e){}}
+   try{room.mq.end(true)}catch{}
+  }
  }
  for(const p of players.values())if(p.group)scene.remove(p.group)
  players.clear();mp.room=null;mp.live=false
 }
-addEventListener('beforeunload',()=>{if(mp.room)broadcast({t:'bye',id:mp.room.me})})
+addEventListener('beforeunload',()=>{
+ const r=mp.room;if(!r||!r.mq)return
+ if(r.host){try{r.mq.publish(T_PREFIX+r.code+'/lobby','',{retain:true})}catch(e){}}
+ else{try{r.mq.publish(T_PREFIX+r.code+'/lobby',JSON.stringify({t:'bye',id:r.me}),{qos:0})}catch(e){}}
+})
 
 // ---------- host message handling ----------
-function hostOnMsg(conn,msg){
+function hostOnMsg(msg){
  const room=mp.room;if(!room)return
- const id=conn.peer
+ const id=msg.id
  switch(msg.t){
   case 'hi':{
-   if(players.size>=MAX_PLAYERS){send(conn,{t:'full'});conn.close();return}
+   if(players.size>=MAX_PLAYERS){pubLobby(Object.assign({t:'full',to:id}));return}
    const p=players.get(id)||{latest:null,buf:[],group:null,gnum:0,sprite:null,done:false,time:null}
-   p.name=String(msg.name||'車手').slice(0,10);p.num=Number(msg.num)||choice.number;p.host=false
+   p.name=String(msg.name||'車手').slice(0,10);p.num=Number(msg.num)||choice.number;p.host=false;p.seen=now()
    players.set(id,p)
    if(!room.order.includes(id))room.order.push(id)
-   send(conn,{t:'room',code:room.code,cfg:room.cfg,order:room.order,list:playersSnapshot()})
-   broadcastPlayers(id)
+   mqRoomRefresh(room)
    toast(p.name+' 加入咗房間')
    renderRoom()
    break}
   case 'st':
-   applyState(msg);broadcast({t:'st',id,s:msg.s},id);break
+   applyState(msg);break
   case 'car':{
    const p=players.get(id);if(!p)break
-   p.num=Number(msg.num)||p.num
-   broadcastPlayers(id)
+   p.num=Number(msg.num)||p.num;p.seen=now()
+   mqRoomRefresh(room)
    if(p.group&&p.gnum!==p.num){scene.remove(p.group);p.group=null}
    renderRoom();break}
   case 'restart':if(state!=='race')startBroadcast();break
   case 'done':{const p=players.get(id);if(p){p.done=true;p.time=msg.time}
    mp.room.raceOver=true
-   broadcast({t:'done',id,time:msg.time,name:msg.name},id)
    toast(msg.name+' 完成 '+timeStr(msg.time));break}
-  case 'ping':break
-  default:if(msg.id)applyBye(msg)
+  case 'bye':hostDrop(id);break
  }
 }
 function applyBye(msg){
@@ -379,33 +371,40 @@ function applyBye(msg){
 }
 
 // ---------- guest message handling ----------
-function guestOnMsg(conn,msg){
+function guestOnMsg(msg){
  const room=mp.room;if(!room)return
  switch(msg.t){
   case 'room':{
-   room.cfg=msg.cfg;room.order=msg.order.slice()
+   room.cfg=msg.cfg;room.order=(msg.order||[]).slice()
+   room.hostId=msg.host||room.hostId
+   room.lastHost=now()
    if(room.stall)clearTimeout(room.stall)
-   for(const q of msg.list){
+   for(const q of msg.list||[]){
     const p=players.get(q.id)||{latest:null,buf:[],group:null,gnum:0,sprite:null}
     Object.assign(p,{name:q.name,num:q.num,host:q.host,done:q.done,time:q.time})
     players.set(q.id,p)
    }
+   for(const id of [...players.keys()])if(!(msg.list||[]).some(q=>q.id===id)){const p=players.get(id);if(p&&p.group)scene.remove(p.group);players.delete(id)}
    if(msg.cfg.weather&&msg.cfg.weather!==guiaWeather.id)setGuiaWeather(msg.cfg.weather)
    mode=msg.cfg.mode;options()
    lockButtons(false);showStatus('已加入房間 '+room.code)
+   // Retained snapshots keep flowing: re-handshake until the host lists us.
+   if(!(msg.list||[]).some(q=>q.id===room.me))toHost({t:'hi',name:myName(),num:choice.number})
    renderRoom();break}
   case 'players':{
-   room.order=msg.order.slice()
-   for(const q of msg.list){
+   room.order=(msg.order||[]).slice()
+   room.lastHost=now()
+   for(const q of msg.list||[]){
     const p=players.get(q.id)||{latest:null,buf:[],group:null,gnum:0,sprite:null}
     Object.assign(p,{name:q.name,num:q.num,host:q.host,done:q.done,time:q.time})
     players.set(q.id,p)
     if(p.group&&p.gnum!==q.num){scene.remove(p.group);p.group=null}
    }
-   for(const id of [...players.keys()])if(!msg.list.some(q=>q.id===id)){const p=players.get(id);if(p&&p.group)scene.remove(p.group);players.delete(id)}
+   for(const id of [...players.keys()])if(!(msg.list||[]).some(q=>q.id===id)){const p=players.get(id);if(p&&p.group)scene.remove(p.group);players.delete(id)}
    renderRoom();break}
   case 'cfg':{
    room.cfg=msg.cfg
+   room.lastHost=now()
    if(msg.cfg.weather&&msg.cfg.weather!==guiaWeather.id&&mp.live)setGuiaWeather(msg.cfg.weather)
    renderRoom();break}
   case 'st':applyState(msg);break
@@ -416,6 +415,7 @@ function guestOnMsg(conn,msg){
    room.raceOver=true
    toast(msg.name+' 完成 '+timeStr(msg.time));break}
   case 'bye':applyBye(msg);break
+  case 'closed':teardown();toast('房主已解散房間');openLobby();break
   case 'full':failRoom('房間已滿（上限 '+MAX_PLAYERS+' 人）');break
  }
 }
@@ -513,7 +513,7 @@ function sendState(force){
  lastSent=tnow
  const msg={t:'st',id:meId(),s:[d.toFixed(2),x.toFixed(3),heading.toFixed(4),phys.u.toFixed(2),
   phys.brake.toFixed(2),phys.reverse?1:0,boosting?1:0,lapIndex]}
- if(isHost())broadcast(msg);else toHost(msg)
+ pubData(msg)
 }
 function applyState(msg){
  const p=players.get(msg.id)
