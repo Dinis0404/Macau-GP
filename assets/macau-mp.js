@@ -10,7 +10,11 @@
 ;(()=>{
 'use strict'
 const CODE_CHARS='23456789' // digits only, skipping 0/1 so codes are unambiguous to type
-const MQ_CDN='https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js'
+const MQ_CDNS=[
+ 'https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js',
+ 'https://unpkg.com/mqtt@4.3.7/dist/mqtt.min.js',
+ 'https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js'
+]
 // Four independent public brokers; the session rotates down the list if the
 // current one refuses connections — mid-race too, without losing the room.
 const MQ_URLS=[
@@ -274,14 +278,17 @@ addEventListener('keydown',e=>{
 addEventListener('keyup',e=>{if(e.key==='Tab')boardOn=false})
 
 // ---------- networking (MQTT relay through EMQX's public broker) ----------
-function loadMqtt(){
+function loadMqtt(tryIdx=0){
  if(window.mqtt)return Promise.resolve(window.mqtt)
+ if(tryIdx>=MQ_CDNS.length)return Promise.reject(Error('所有 CDN 都載入唔到 MQTT 函式庫'))
  return new Promise((ok,no)=>{
   const s=document.createElement('script')
-  s.src=MQ_CDN;s.onload=()=>window.mqtt?ok(window.mqtt):no(Error('MQTT 載入失敗'))
-  s.onerror=()=>no(Error('無法連接 MQTT CDN'))
+  s.src=MQ_CDNS[tryIdx]
+  const bail=setTimeout(()=>{try{s.remove()}catch(e){}no(Error('逾時：'+MQ_CDNS[tryIdx]))},12000)
+  s.onload=()=>{clearTimeout(bail);window.mqtt?ok(window.mqtt):no(Error('MQTT 載入失敗'))}
+  s.onerror=()=>{clearTimeout(bail);no(Error('CDN 載入失敗'))}
   document.head.append(s)
- })
+ }).catch(err=>loadMqtt(tryIdx+1))
 }
 const genCode=()=>Array.from({length:6},()=>CODE_CHARS[Math.random()*CODE_CHARS.length|0]).join('')
 const newId=()=>Date.now().toString(36)+Math.random().toString(16).slice(2,8)
