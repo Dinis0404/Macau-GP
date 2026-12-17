@@ -193,8 +193,17 @@ function syncFormatLock(){
  const f=$('#format');if(!f)return
  f.classList.toggle('mpLock',inRoom()&&!isHost()&&inGarage)
 }
-function showRoomUI(){bar.hidden=false;panel.hidden=false;box.hidden=true;mpLaunchLabel();syncFormatLock()}
-function hideRoomUI(){bar.hidden=true;panel.hidden=true;syncFormatLock()}
+function showRoomUI(){
+ bar.hidden=panel.hidden=false
+ bar.classList.add('on');panel.classList.add('on')
+ box.hidden=true
+ mpLaunchLabel();syncFormatLock()
+}
+function hideRoomUI(){
+ bar.hidden=panel.hidden=true
+ bar.classList.remove('on');panel.classList.remove('on')
+ syncFormatLock()
+}
 function openLobby(){
  box.hidden=false
  lockButtons(false)
