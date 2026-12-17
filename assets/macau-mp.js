@@ -10,6 +10,15 @@
 const CODE_CHARS='ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 const PEER_CDN='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js'
 const ROOM_PREFIX='macaugp26-'
+// STUN covers most home networks; the open TURN relays rescue symmetric-NAT
+// links (common on mobile carriers) where direct P2P cannot punch through.
+const PEER_ICE={config:{iceServers:[
+ {urls:'stun:stun.l.google.com:19302'},
+ {urls:'stun:global.stun.twilio.com:3478'},
+ {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
+ {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
+ {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
+]}}
 const MAX_PLAYERS=8,SEND_MS=50,RENDER_DELAY=130,EXTRAPOLATE=.32,TICKS_PER_M=L/6120
 const DOTS=['#5ffbe0','#ffd24d','#ff8adf','#9dc2ff','#9fef6a','#ffa25f','#c7a2ff','#7fd7ff']
 const me={done:false,time:null}
@@ -210,7 +219,7 @@ function createRoom(){
  showStatus('連接訊號服務…')
  lockButtons(true)
  loadPeer().then(Peer=>{
-  const code=genCode(),peer=new Peer(ROOM_PREFIX+code,{debug:0})
+  const code=genCode(),peer=new Peer(ROOM_PREFIX+code,Object.assign({debug:0},PEER_ICE))
   const room=mp.room={code,host:true,peer,me:'',hostId:ROOM_PREFIX+code,conns:new Map(),order:[],cfg:{bots:true,bump:true,mode,weather:guiaWeather.id}}
   peer.on('open',id=>{
    room.me=id;room.order=[id]
@@ -248,7 +257,7 @@ function joinRoom(code){
  showStatus('連接訊號服務…')
  lockButtons(true)
  loadPeer().then(Peer=>{
-  const peer=new Peer({debug:0})
+  const peer=new Peer(Object.assign({debug:0},PEER_ICE))
   const room=mp.room={code,host:false,peer,me:'',hostId:ROOM_PREFIX+code,conns:new Map(),order:[],cfg:null}
   peer.on('open',id=>{
    room.me=id
