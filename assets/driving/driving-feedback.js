@@ -74,6 +74,9 @@ function makeGain(value=0){
  if(!canNode('createGain'))return null
  try{
   const g=audio.createGain()
+  // Anchor the param before smoothing: a fresh GainNode defaults to 1.0, which
+  // would leak a full-level transient before setTargetAtTime takes over.
+  if(typeof g.gain.setValueAtTime==='function')g.gain.setValueAtTime(value,audioNow())
   paramSet(g.gain,value,audioNow(),0.01)
   return g
  }catch{return null}
@@ -144,25 +147,30 @@ function buildAudio(){
  }
  // Tire friction layers.
  {
-  const src=startLoopNoise(),filt=makeFilter('bandpass',580,0.9),g=makeGain(0)
+  const src=startLoopNoise(),filt=makeFilter('bandpass',460,0.8),g=makeGain(0)
   if(src&&filt&&g){connect(src,filt);connect(filt,g);connect(g,master);layers.tireLight={src,filt,gain:g.gain,nodes:[src,filt,g]}}
  }
  {
-  const src=startLoopNoise(),filt=makeFilter('bandpass',1380,7),g=makeGain(0)
+  const src=startLoopNoise(),filt=makeFilter('bandpass',950,2.0),g=makeGain(0)
   if(src&&filt&&g){connect(src,filt);connect(filt,g);connect(g,master);layers.tireSqueal={src,filt,gain:g.gain,nodes:[src,filt,g]}}
  }
  {
-  const src=startLoopNoise(),filt=makeFilter('bandpass',2550,4.5),g=makeGain(0)
+  const src=startLoopNoise(),filt=makeFilter('bandpass',920,1.4),g=makeGain(0)
   if(src&&filt&&g){connect(src,filt);connect(filt,g);connect(g,master);layers.tireLock={src,filt,gain:g.gain,nodes:[src,filt,g]}}
  }
  {
   const src=startLoopNoise(),filt=makeFilter('highpass',3300,0.7),g=makeGain(0)
   if(src&&filt&&g){connect(src,filt);connect(filt,g);connect(g,master);layers.wetHiss={src,filt,gain:g.gain,nodes:[src,filt,g]}}
  }
- // Heavy-braking faint squeal.
+ // Heavy-braking pad scrub: subtle low-mid carbon noise, never a tonal squeal.
  {
-  const osc=startOsc('sine',1750),g=makeGain(0)
-  if(osc&&g){connect(osc,g);connect(g,master);layers.brakeSqueal={osc,gain:g.gain,nodes:[osc,g]}}
+  const src=startLoopNoise(),filt=makeFilter('bandpass',620,1.1),g=makeGain(0)
+  if(src&&filt&&g){connect(src,filt);connect(filt,g);connect(g,master);layers.brakeSqueal={src,filt,gain:g.gain,nodes:[src,filt,g]}}
+ }
+ // Aerodynamic wind rush: low-passed noise that only fades in near top speed.
+ {
+  const src=startLoopNoise(),filt=makeFilter('lowpass',380,0.6),g=makeGain(0)
+  if(src&&filt&&g){connect(src,filt);connect(filt,g);connect(g,master);layers.wind={src,filt,gain:g.gain,nodes:[src,filt,g]}}
  }
  // ABS: low rumble whose gain is pulsed at ~17 Hz by an LFO on the AudioParam.
  {
@@ -310,15 +318,20 @@ function updateAudio(telemetry,dt,live,impact){
   if(w.locked)locked++
   if(Math.abs(finite(w.combinedSlip,0))>1.05||Math.abs(finite(w.slipRatio,0))>0.14||Math.abs(finite(w.slipAngle,0))>0.17)slipping++
  }
- if(layers.tireLight)paramSet(layers.tireLight.gain,on*live*clamp((slipMag-0.06)*0.75,0,1)*0.13,now,0.04)
- const squealTarget=clamp((slipMag-0.42)/1.15,0,1)*0.25+clamp((rearAng-5)/26,0,1)*0.16+clamp((frontAng-9)/30,0,1)*0.08
+ if(layers.tireLight)paramSet(layers.tireLight.gain,on*live*clamp((slipMag-0.25)*0.65,0,1)*clamp((speed-4)/10,0,1)*0.075,now,0.04)
+ // Rubber howl: only past real slip thresholds and only once the car is moving,
+ // so mild straight-line slip never produces a tyre sound.
+ const squealTarget=clamp(clamp((slipMag-0.65)/1.0,0,1)*0.13+clamp((rearAng-8.5)/24,0,1)*0.10+clamp((frontAng-12)/26,0,1)*0.05,0,0.16)
  if(layers.tireSqueal){
-  paramSet(layers.tireSqueal.gain,on*live*clamp(squealTarget,0,0.42),now,0.045)
-  paramSet(layers.tireSqueal.filt.frequency,1240+squealTarget*620+clamp(speed/60,0,1)*160,now,0.06)
+  const squealAmt=clamp(squealTarget/0.16,0,1)
+  paramSet(layers.tireSqueal.gain,on*live*squealTarget*clamp((speed-5)/10,0,1),now,0.045)
+  paramSet(layers.tireSqueal.filt.frequency,clamp(920+squealAmt*290+clamp(speed/60,0,1)*30,920,1240),now,0.06)
+  if(layers.tireSqueal.filt.Q!==undefined)paramSet(layers.tireSqueal.filt.Q,clamp(1.7+squealAmt*0.5,0.8,2.2),now,0.08)
  }
  if(layers.tireLock){
-  const lockAmt=clamp(locked*0.55+clamp(Math.abs(frontSlip+rearSlip)*0.25,0,0.4),0,1)
-  paramSet(layers.tireLock.gain,on*live*lockAmt*0.24,now,0.035)
+  // Locked-wheel scrub only: straight-line slip must never reach this layer.
+  const lockAmt=locked>0&&speed>2.5?clamp(locked*0.45,0,0.9)*clamp(speed/12,0,1):0
+  paramSet(layers.tireLock.gain,on*live*lockAmt*0.14,now,0.035)
  }
  if(layers.wetHiss){
   const hiss=on*live*wet*clamp(speed/44,0,1)*0.17
@@ -326,9 +339,14 @@ function updateAudio(telemetry,dt,live,impact){
  }
  const brake=clamp(finite(t.brake,0),0,1)
  if(layers.brakeSqueal){
-  const sq=on*live*clamp((brake-0.55)/0.45,0,1)*clamp(speed/22,0,1)
-  paramSet(layers.brakeSqueal.gain,sq*0.024,now,0.05)
-  paramSet(layers.brakeSqueal.osc.frequency,1520+brake*760+clamp(speed/70,0,1)*260,now,0.06)
+  const sq=on&&live&&brake>0.72&&speed>14?1:0
+  paramSet(layers.brakeSqueal.gain,sq*0.045,now,0.05)
+  if(layers.brakeSqueal.filt)paramSet(layers.brakeSqueal.filt.frequency,580+brake*140,now,0.06)
+ }
+ if(layers.wind){
+  const windNorm=clamp((speed-34)/42,0,1)
+  paramSet(layers.wind.gain,on*live*windNorm*windNorm*0.15,now,0.08)
+  if(layers.wind.filt)paramSet(layers.wind.filt.frequency,380+windNorm*580,now,0.1)
  }
  let absActive=!!t.absActive
  if(!absActive&&Array.isArray(t.wheels))for(let i=0;i<t.wheels.length;i++)if(t.wheels[i]&&t.wheels[i].absActive){absActive=true;break}
@@ -712,7 +730,7 @@ function setParticlesVisible(visible){
 // lateral inertia & roll sway, and a smooth speed/acceleration FOV supplement.
 // ---------------------------------------------------------------------------
 function triggerCameraImpact(sev,speed,view){
- const ampScale=(view===1||view===3)?0.52:1 // cockpit view damped to avoid motion sickness
+ const ampScale=(view===1||view===3)?0.50:1 // cockpit view damped to avoid motion sickness
  camState.impactAmp=Math.max(camState.impactAmp,clamp(0.3+sev*0.17+clamp(speed,0,25)/25*0.2,0,1.05)*ampScale)
  camState.impactTime=0
  camState.seedA=rand()*6.283;camState.seedB=rand()*6.283;camState.seedC=rand()*6.283
@@ -721,7 +739,7 @@ function updateCamera(dt,t,args,impact,live){
  camState.time+=dt
  const view=args.view
  const driver=view===1||view===3
- let viewScale=driver?0.55:1
+ let viewScale=driver?0.62:1
  if(args.trackShot)viewScale*=0.7
  const raceTarget=args.inRace===false?0:1
  camState.raceMix=approach(camState.raceMix,raceTarget,dt,0.22)
@@ -766,6 +784,16 @@ function updateCamera(dt,t,args,impact,live){
   shakeX+=krb*0.004*Math.sin(tm*118)
   shakeRoll+=krb*0.0025*Math.cos(tm*104)
  }
+ // High-speed road/aero micro-shudder: barely perceptible, and only once the
+ // car is really flying. Zero while paused or below the threshold.
+ if(live&&speed>38){
+  const tm=camState.time
+  const hs=clamp((speed-38)/38,0,1)
+  const vib=hs*hs*rm*viewScale
+  shakeX+=vib*0.0045*Math.sin(tm*47.3)
+  shakeY+=vib*0.005*Math.cos(tm*63.1)
+  shakeRoll+=vib*0.0009*Math.sin(tm*39.7)
+ }
  // Lateral inertia offset (metres) and subtle body-slip roll.
  const latTarget=clamp(-ay*0.0012-clamp(slip/90,-1,1)*0.010,-0.032,0.032)*rm*viewScale
  const latOmega=9,latZeta=0.8
@@ -777,10 +805,14 @@ function updateCamera(dt,t,args,impact,live){
  camState.rollVel+=(rollOmega*rollOmega*(rollTarget-camState.roll)-2*rollZeta*rollOmega*camState.rollVel)*dt
  camState.roll+=camState.rollVel*dt
  camState.roll=clamp(camState.roll,-0.025,0.025)
- // Dynamic FOV supplement (degrees), smoothed so it never snaps.
- const fovTarget=rm*viewScale*(clamp((speed-30)*0.016,-0.6,1.6)+clamp(ax*0.045,-0.7,0.7))
- camState.fov=approach(camState.fov,fovTarget,dt,0.32)
- camState.fov=clamp(camState.fov,-1.3,2.2)
+ // Dynamic FOV supplement (degrees), smoothed so it never snaps. The speed
+ // term is progressive (linear + quadratic) so the widening builds with pace.
+ const speedNorm=clamp((speed-12)/60,0,1)
+ const speedFov=(0.35*speedNorm+0.65*speedNorm*speedNorm)*14.5
+ const accelFov=clamp(ax*0.24,-3.2,3.0)
+ const fovTarget=rm*viewScale*(speedFov+accelFov)
+ camState.fov=approach(camState.fov,fovTarget,dt,0.16)
+ camState.fov=clamp(camState.fov,-4.5,17.5)
 
  camOut.shakeX=finite(shakeX);camOut.shakeY=finite(shakeY);camOut.shakeZ=finite(shakeZ)
  camOut.shakeRoll=finite(camState.roll+shakeRoll);camOut.latOffset=finite(camState.lat)
@@ -856,7 +888,7 @@ function reset(){
  // Audio: fade the continuous layers out; one-shots decay naturally.
  if(audio&&audioBuilt&&layers){
   const now=audioNow()
-  for(const key of ['scrape','tireLight','tireSqueal','tireLock','wetHiss','brakeSqueal']){
+  for(const key of ['scrape','tireLight','tireSqueal','tireLock','wetHiss','brakeSqueal','wind']){
    const l=layers[key];if(l&&l.gain)paramSet(l.gain,0,now,0.03)
   }
   if(layers.abs){paramSet(layers.abs.gain,0,now,0.03);paramSet(layers.abs.depth,0,now,0.03)}
