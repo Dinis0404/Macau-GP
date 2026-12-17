@@ -319,8 +319,9 @@ const LAP_CTRL = { gain: 0.92, slipDamp: 0.4, yawDamp: 0.05, smoothLine: 8, stee
 const CORNER_CTRL = { gain: 1.0, slipDamp: 0.4, yawDamp: 0.05, smoothLine: 8, steerRate: 8, line: 0.78 }
 
 function weatherSpeedScale(wet) {
+  const w = wet || 0
   const loss = config.tire?.wetLoss ?? 0.24
-  return Math.sqrt(Math.max(0.3, 1 - (wet || 0) * loss))
+  return Math.sqrt(Math.max(0.3, 1 - w * loss)) * (1 - 0.06 * w)
 }
 
 function makeDriver(opts = {}) {
@@ -363,7 +364,8 @@ function makeDriver(opts = {}) {
   }
   function pedals(r, gain, wScale) {
     let adv = Infinity
-    const ahead = Math.ceil((r.speed * r.speed) / (2 * 11) + 12)
+    const decel = r.wet > 0 ? 11 * Math.max(0.50, 0.85 * wScale * wScale) : 11
+    const ahead = Math.ceil((r.speed * r.speed) / (2 * decel) + 12)
     for (let j = 0; j <= ahead; j += 2) adv = Math.min(adv, track.advisory[track.idx(r.d + j)])
     const ts = adv * gain * wScale
     let gas = 0, brake = 0
@@ -715,7 +717,7 @@ const ALL_CORNERS = [
   { key: 'mandarin', label: '文華東方彎', d0: 1010, d1: 1112 },
   { key: 'lisboa', label: '葡京彎', d0: 1832, d1: 1932 },
   { key: 'hairpin', label: '新濠髮夾彎（漁翁街）', d0: 4520, d1: 4780 },
-  { key: 'yueweng', label: '漁翁彎', d0: 5280, d1: 5380 }
+  { key: 'yueweng', label: '漁翁彎', d0: 5255, d1: 5380 }
 ]
 const singleCorner = ['mandarin', 'lisboa', 'hairpin'].includes(SECTION)
 const selectedCorners = singleCorner ? ALL_CORNERS.filter(c => c.key === SECTION) : ALL_CORNERS
@@ -772,7 +774,6 @@ function runExperiment1() {
       corners: cornerRes ? Object.fromEntries(selectedCorners.map(c => [c.key, cornerRes[c.key]])) : null,
       combined, lap
     }
-    rows.push(row)
     rows.push(row)
   }
   // main performance table
