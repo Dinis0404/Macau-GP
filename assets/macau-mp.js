@@ -777,7 +777,8 @@ function mirrorVisibleNow(){
 }
 function renderMirror(){
  if(!mirrorVisibleNow())return
- const W=gl.domElement.width,H=gl.domElement.height
+ // THREE's setViewport/setScissor take CSS pixels (it applies pixelRatio itself).
+ const W=gl.domElement.clientWidth,H=gl.domElement.clientHeight
  const x0=Math.round(W*400/1120),w=Math.round(W*320/1120)
  const hh=Math.round(H*118/630),y0=Math.round(H-H*126/630)
  // The main pass culls cars behind the chase camera; re-reveal the ones the
