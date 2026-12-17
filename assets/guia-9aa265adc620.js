@@ -946,11 +946,11 @@ const driveCamera=(()=>{
   const pulse=live&&shiftTime<.19?shiftStrength*sin(Math.PI*shiftTime/.19)**2:0
   // Blend back into the existing close-corner and elevated reversing rigs.
   const mix=(reduced?.matches?0:1)*(1-turn*.93)*(1-(p.backView||0))
-  pose.travel=mix*(-.45+1.07*roll+.59*pull-.31*brake-.045*pulse)
+  pose.travel=mix*(-.45+1.45*roll+.92*pull-.48*brake-.08*pulse)
   pose.raise=mix*(-.045+.08*roll+.044*pull+.072*brake-.012*pulse)
   pose.tilt=mix*(-.075+.245*roll+.158*pull-.135*brake-.022*pulse)
-  pose.surge=mix*(1.62*pull-1.12*brake-.1*pulse)
-  pose.lens=mix*(-.86+7.65*roll-speed*.098)+pose.surge
+  pose.surge=mix*(2.4*pull-1.8*brake-.18*pulse)
+  pose.lens=mix*(-.6+4.8*roll-speed*.098)+pose.surge
   return pose
  }
  return {reset,step,frame}
@@ -10322,7 +10322,25 @@ function drawRaceHud(){
  const white='#fafafa',muted='#ebebef',ink='#1b1c22',sky='#84dafa',mint='#71efc6',red='#fa4256',yellow='#ffe080',tint=['#86d7f4','#ccbefa','#fee593','#f8b585','#92ddcc']
  const q=raceClock,p=phys
  const scale=c.canvas.width/1280
- c.save();c.setTransform(scale,0,0,scale,0,0)
+ c.save()
+ // Subtle peripheral speed streaks (outer edge only; 1120x630 world space).
+ if(state==='race'&&!startLights&&v>42&&!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches){
+  const rush=clamp((v-42)/34,0,1),peak=.22*rush*rush,width=1.1+1.1*rush
+  c.save()
+  for(let i=0;i<18;i++){
+   const a=i/18*Math.PI*2+Math.sin(i*12.9898)*.17
+   const r0=430+(i*53)%50,r1=580+(i*89)%100
+   const phase=((t*(.9+(i%5)*.13)+i*.317)%1+1)%1
+   const head=r0+(r1-r0)*phase,tail=r0+(r1-r0)*Math.max(0,phase-.32)
+   const alpha=peak*(.45+.55*Math.sin(Math.PI*phase))
+   c.strokeStyle=`rgba(225,240,255,${alpha.toFixed(3)})`
+   c.lineWidth=width
+   c.beginPath();c.moveTo(560+Math.cos(a)*tail,315+Math.sin(a)*tail)
+   c.lineTo(560+Math.cos(a)*head,315+Math.sin(a)*head);c.stroke()
+  }
+  c.restore()
+ }
+ c.setTransform(scale,0,0,scale,0,0)
  c.textBaseline='middle';c.lineJoin='round';c.lineCap='round'
  const text=(s,x,y,size,col=white,align='left',weight=700,slant=0,narrow=.83,limit=400)=>{
   c.save();c.font=weight+' '+size+'px Arial, "Microsoft JhengHei", sans-serif'
@@ -10554,6 +10572,7 @@ function draw(){
   cam.position.z+=(fb.shakeZ||0)+lat*sin(heading)
   cam.fov+=fb.fovDelta||0
  }
+ cam.fov=clamp(cam.fov,32,88)
  cam.lookAt(aim);if(fb?.shakeRoll)cam.rotateZ(fb.shakeRoll)
  cam.updateProjectionMatrix();signalFrame();lightFrame()
  if(view===3){
@@ -11287,7 +11306,7 @@ function frame(now){
  }
  while(accumulator>=STEP&&state==='race'){tick(STEP);accumulator-=STEP}
  if(state==="race")tyreTrails()
- if(audio){tyreAudio();motorFrame()}
+ if(audio){if(!window.GuiaFeedback)tyreAudio();else if(hissVolume)hissVolume.gain.setTargetAtTime(0,audio.currentTime,.02);motorFrame()}
  draw();requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

@@ -1312,11 +1312,14 @@ function runV1Suite() {
     return `maxSteer ${f2(maxSteerDeg)}°, maxLat ${f2(maxLatG)} g, endX ${f2(r.x * T.lane(r.d))} m, wallHit ${wallHit}`
   })
   check('medium-speed hold-and-release cornering linearity (100 km/h)', () => {
-    const r = makeV1Runner(31)
-    r.reset({ d: 400, x: 0, speed: 27.8 })
+    const openTrack = Object.assign(Object.create(T), { half: () => 500, lane: () => 500 })
+    const c = v1Car(31)
+    const p = P.createState(c.cp, 27.8)
+    const q = { d: 400, x: 0, heading: openTrack.angle(400) }
     let ayHold = 0, maxAyAfter = 0, maxFrontAng = 0
     for (let i = 0; i < 200; i++) {
-      const tel = r.step(STEP, { steer: i < 120 ? 1 : 0, gas: 1, absEnabled: true, tcEnabled: true })
+      P.stepVehicle(p, c.cp, openTrack, q, { steer: i < 120 ? 1 : 0, gas: 1, absEnabled: true, tcEnabled: true }, { wet: 0 }, STEP, cfg)
+      const tel = P.getTelemetry(p)
       maxFrontAng = Math.max(maxFrontAng, Math.abs(tel.frontSlipAngleDeg))
       if (i === 119) ayHold = Math.abs(tel.ay) / 9.81
       if (i >= 120) maxAyAfter = Math.max(maxAyAfter, Math.abs(tel.ay) / 9.81)
