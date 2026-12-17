@@ -418,6 +418,8 @@ function guestOnMsg(msg){
    lockButtons(false);showStatus('已加入房間 '+room.code)
    // Retained snapshots keep flowing: re-handshake until the host lists us.
    if(!(msg.list||[]).some(q=>q.id===room.me))toHost({t:'hi',name:myName(),num:choice.number})
+   // Rapid clock sampling right after joining, so a quick start is still aligned.
+   for(const wait of [0,800,1600])setTimeout(()=>{if(mp.room===room)pubLobby({t:'hb',ping:now()})},wait)
    renderRoom();break}
   case 'players':{
    room.order=(msg.order||[]).slice()
@@ -440,11 +442,9 @@ function guestOnMsg(msg){
    const rtt=now()-msg.t0,off=msg.th-(msg.t0+rtt/2)
    // Keep the lowest-RTT sample; it carries the least travel noise.
    if(rtt<1500&&(!room.clock||rtt<room.clock.rtt))room.clock={off,rtt}
+   applyStart()
    break}
-  case 'start':{
-   const off=room.clock?room.clock.off:0
-   const delay=Math.max(.3,Math.min(6,(msg.tGo-(now()+off))/1000))
-   startMpRace(msg.cfg,delay);break}
+  case 'start':scheduleStart(msg);break
   case 'done':{
    const p=players.get(msg.id)
    if(p){p.done=true;p.time=msg.time}
@@ -457,6 +457,26 @@ function guestOnMsg(msg){
 }
 
 // ---------- shared sends ----------
+// The start message names a host-clock lights-out moment. Guests translate it
+// through their measured clock offset; if no offset is known yet we give the
+// next pong up to a second to land — applying late is fine, the formula
+// absorbs the wait because the target moment is absolute.
+function scheduleStart(msg){
+ const room=mp.room;if(!room)return
+ room.pending={cfg:msg.cfg,tGo:msg.tGo}
+ if(!room.clock&&!room.pingSent){room.pingSent=now();pubLobby({t:'hb',ping:now()})}
+ applyStart()
+ setTimeout(()=>applyStart(),1100)
+}
+function applyStart(){
+ const room=mp.room;if(!room||!room.pending)return
+ if(!room.clock&&room.pingSent&&now()-room.pingSent<1000)return
+ const off=room.clock?room.clock.off:0
+ const delay=Math.max(.3,Math.min(6,(room.pending.tGo-(now()+off))/1000))
+ const cfg=room.pending.cfg
+ room.pending=null;room.pingSent=0
+ startMpRace(cfg,delay)
+}
 function playersSnapshot(){
  return [...players.entries()].map(([pid,q])=>({id:pid,name:q.name,num:q.num,host:q.host,done:q.done,time:q.time}))
 }
