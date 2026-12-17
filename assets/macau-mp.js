@@ -173,12 +173,30 @@ nameInput.onchange=()=>{try{localStorage.setItem('macauMpName',nameInput.value.t
 const myName=()=>(nameInput.value.trim()||'車手').slice(0,10)
 const fmt=cfg=>(cfg.mode===1?'正賽 16 圈':'快賽 1 圈')+' · AI×'+(cfg.count!=null?cfg.count:17)+' · '+(cfg.bump?'碰撞':'幽靈車')
 
-function showHome(){$m('#mpHome').hidden=false;$m('#mpPage').hidden=true}
+function showHome(){
+ $m('#mpHome').hidden=false;$m('#mpPage').hidden=true
+ mpCanvasRestore()
+}
 function showPage(){
  if(box.hidden)return // data-only refresh while the hall stays closed
  $m('#mpHome').hidden=true;$m('#mpPage').hidden=false
  if(inGarage)try{$('#garage').hidden=true}catch(e){}
+ // The garage layout parked the WebGL canvas in its left column; slide it into
+ // the stage (same size, same studio framing — just re-centred).
+ try{
+  const cv=gl.domElement
+  if(!cv.dataset.mpLeft){cv.dataset.mpLeft=cv.style.left||'';cv.dataset.mpTop=cv.style.top||''}
+  const stW=Math.max(0,innerWidth-400),cvW=cv.clientWidth||704,cvH=cv.clientHeight||528
+  cv.style.left=Math.round(400+Math.max(0,(stW-cvW)/2))+'px'
+  cv.style.top=Math.max(0,Math.round((innerHeight-cvH)/2))+'px'
+ }catch(e){}
  renderPicker()
+}
+function mpCanvasRestore(){
+ try{
+  const cv=gl.domElement
+  if(cv.dataset.mpLeft!==undefined){cv.style.left=cv.dataset.mpLeft;cv.style.top=cv.dataset.mpTop;delete cv.dataset.mpLeft;delete cv.dataset.mpTop}
+ }catch(e){}
 }
 function openLobby(prefill){
  box.hidden=false
@@ -189,6 +207,7 @@ function openLobby(prefill){
 }
 function closeLobby(){
  box.hidden=true
+ mpCanvasRestore()
  if(inGarage&&!racing())try{$('#garage').hidden=false}catch(e){}
 }
 $m('#mpClose').onclick=closeLobby
