@@ -183,9 +183,11 @@ function loadMqtt(){
 const genCode=()=>Array.from({length:5},()=>CODE_CHARS[Math.random()*CODE_CHARS.length|0]).join('')
 const newId=()=>Date.now().toString(36)+Math.random().toString(16).slice(2,8)
 let mqSeq=0
-function mqOpen(room){
+function mqOpen(room,urls){
+ urls=urls&&urls.length?urls.slice():MQ_URLS.slice()
+ const url=urls.shift()
  return new Promise((ok,no)=>{
-  const client=window.mqtt.connect(MQ_URLS,{
+  const client=window.mqtt.connect(url,{
    clientId:'mgp26_'+room.me+'_'+(mqSeq++),
    keepalive:30,clean:true,reconnectPeriod:2500,connectTimeout:9000
   })
@@ -194,7 +196,7 @@ function mqOpen(room){
   const done=fn=>{if(!settled){settled=true;fn()}}
   client.on('connect',()=>{
    client.subscribe(T_PREFIX+room.code+'/#')
-   if(!settled){settled=true;ok(client)}
+   done(()=>ok(client))
    mqRoomRefresh(room) // re-arm the retained snapshot (covers broker restarts)
   })
   client.on('message',(topic,payload)=>{
@@ -210,8 +212,14 @@ function mqOpen(room){
   })
   client.on('reconnect',()=>{if(mp.room===room&&!room.host)showStatus('訊號重連中…')})
   client.on('offline',()=>{if(mp.room===room)showStatus('訊號服務暫斷，自動重連中…')})
-  client.on('error',err=>done(()=>no(err)))
-  setTimeout(()=>done(()=>{try{client.end(true)}catch{}no(Error('連接 MQTT 伺服器超時（broker.emqx.io）'))}),12000)
+  client.on('error',err=>done(()=>failover(err)))
+  setTimeout(()=>done(()=>failover(Error('連接超時：'+url))),12000)
+  function failover(err){
+   if(settled)return;settled=true
+   try{client.end(true)}catch(e){}
+   if(urls.length)mqOpen(room,urls).then(ok,no)
+   else no(err||Error('所有 MQTT 伺服器都連不上'))
+  }
  })
 }
 const pub=(tail,msg,retain)=>{
