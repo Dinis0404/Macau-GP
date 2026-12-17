@@ -23,7 +23,7 @@ const T_PREFIX='macaugp26/'
 const HB_MS=4000,GUEST_TTL=15000,HOST_TTL=18000,ROSTER_MS=12000
 const MAX_PLAYERS=8,SEND_MS=66,RENDER_DELAY=115,EXTRAPOLATE=.32,TICKS_PER_M=L/6120
 const DOTS=['#5ffbe0','#ffd24d','#ff8adf','#9dc2ff','#9fef6a','#ffa25f','#c7a2ff','#7fd7ff']
-const me={done:false,time:null}
+const me={done:false,time:null,ready:false}
 const players=new Map() // id -> {name,num,host,buf,latest,group,gnum,sprite,done,time,gapT}
 const mp={room:null,live:false}
 
@@ -69,33 +69,31 @@ const css=`
 #mpOpen{background:#0b1c2de0;border:1px solid #71fce1;color:#71fce1;border-radius:6px;
  padding:8px 13px;font-weight:bold;font-size:clamp(11px,1.05vw,15px);cursor:pointer;white-space:nowrap}
 #mpOpen:hover{border-color:#a5ffe9;color:#d8fff6}
-#mpBox{position:absolute;inset:0;z-index:40;font:600 14px Arial,"Microsoft JhengHei",sans-serif;color:#f2f5f8}
+#mpBox{position:fixed;inset:0;z-index:45;display:flex;align-items:center;justify-content:center;background:#060a12ee;font:600 14px Arial,"Microsoft JhengHei",sans-serif;color:#f2f5f8}
 #mpBox[hidden]{display:none!important}
-#mpHome{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#060a12f2}
-#mpPage{position:absolute;inset:0;display:grid;grid-template-columns:400px 1fr}
-#mpPage[hidden]{display:none!important}
-#mpSide{grid-row:1/3;background:#0a101cf5;border-right:1px solid #2c3648;padding:20px 22px;overflow:auto}
-#mpSide .mpHead{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
-#mpSide .mpHead h3{margin:0;font:italic 900 26px Arial;letter-spacing:-.02em}
-#mpPage .sub{color:#93a2ba;font-size:12px;margin-top:2px}
-#mpRoomCode{font:900 26px Arial;letter-spacing:.22em;color:#ffd24d}
-#mpStage{position:relative;display:flex;flex-direction:column;justify-content:flex-end;padding:14px 26px 18px;pointer-events:none}
-#mpPick{pointer-events:auto;align-self:center;width:min(760px,96%);background:#0a101cc9;border:1px solid #2c3648;border-radius:10px;padding:12px 14px}
-#mpGoWrap{pointer-events:auto;display:flex;justify-content:center;margin-top:12px}
-#mpGoWrap button{min-width:280px}
-.mpSeg{display:flex;flex-wrap:wrap;gap:6px}
-.mpSeg button{flex:none;min-width:72px;padding:7px 10px;font-size:12.5px;background:#10151f;border:1px solid #2c3648;border-radius:8px;color:#77839a;cursor:pointer}
+#mpBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(clamp(84px,13.8dvh,174px) + 10px);z-index:35;display:none;flex-wrap:wrap;justify-content:center;align-items:center;gap:14px;background:#0a101cd0;border:1px solid #2c3648;border-radius:12px;padding:10px 18px;max-width:96vw}
+#mpBar.on{display:flex}
+#mpPanel{position:fixed;left:14px;top:104px;z-index:35;display:none;flex-direction:column;background:#0a101cd8;border:1px solid #2c3648;border-radius:10px;padding:10px 12px;width:242px;font:600 13px Arial,"Microsoft JhengHei",sans-serif}
+#mpPanel.on{display:flex}
+#mpPanel .mpHead2{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#mpRoomCode{font:900 22px Arial;letter-spacing:.18em;color:#ffd24d}
+#mpCopy{background:none;border:1px solid #3c4a63;border-radius:7px;color:#93a2ba;cursor:pointer;padding:4px 8px;font-size:11px}
+#mpCopy:hover{border-color:#71fce1;color:#d8fff6}
+.mpSeg{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.mpSeg button{flex:none;min-width:60px;padding:6px 9px;font-size:12px;background:#10151f;border:1px solid #2c3648;border-radius:8px;color:#77839a;cursor:pointer}
 .mpSeg button[aria-pressed=true]{background:#123c33;border-color:#71fce1;color:#bffce9;box-shadow:inset 0 -3px #71fce1}
 .mpSeg button[aria-pressed=true]::before{content:'✓ ';color:#71fce1}
 .mpSeg button:hover:not(:disabled){border-color:#71fce1}
-.mpSeg button:disabled{opacity:.5;cursor:default}
-.mpSeg b{align-self:center;color:#dfe6ef;font-size:13px;letter-spacing:.04em}
-#mpBrands button,#mpSeats button{flex:1 1 auto}
-#mpSeats button[aria-pressed=true]{border-color:#ffd24d;background:#241d08;color:#ffe9ad;box-shadow:inset 0 -3px #ffd24d}
-#mpSeats button[aria-pressed=true]::before{content:''}
-#mpSeats button::before{content:'● ';color:var(--c,#8b99b3)}
-#mpCarName{margin-top:8px;color:#dfe6ef;font:italic 900 16px Arial;letter-spacing:.02em}
-#mpList li .car{margin-left:8px;color:#8b99b3;font-size:12px}
+.mpSeg button:disabled{opacity:.55;cursor:default}
+.mpSeg b{color:#dfe6ef;font-size:12.5px;letter-spacing:.04em;white-space:nowrap}
+#format.mpLock{pointer-events:none}
+#format.mpLock button{opacity:.75}
+#mpPanel ul{list-style:none;margin:8px 0 0;padding:0}
+#mpPanel li{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;background:#111a29;margin-bottom:3px;font-size:12px}
+#mpPanel li i{width:8px;height:8px;border-radius:50%;background:#5ffbe0;flex:none}
+#mpPanel li .car{color:#8b99b3;font-size:11px}
+#mpPanel li s.rdy{color:#71fce1;text-decoration:none;margin-left:auto;font-size:11px}
+#mpStatusSide{min-height:15px;color:#8b99b3;font-size:11px;margin-top:6px}
 #mpBox label{display:block;color:#a9b4d0;font-size:12px;margin:12px 0 4px}
 #mpCard{position:relative;width:min(480px,92%);max-height:94%;overflow:auto;background:#0d141f;border:1px solid #3c4a63;
  border-radius:12px;padding:18px 20px;box-shadow:0 18px 60px #000c}
@@ -127,46 +125,43 @@ const css=`
 `
 document.head.append(Object.assign(document.createElement('style'),{id:'mpStyle',textContent:css}))
 
-// ---------- lobby: full-page hall ----------
+// ---------- lobby: pick a role, then the garage itself becomes the room ----------
 const box=document.createElement('div')
 box.id='mpBox';box.hidden=true
 box.innerHTML=`
- <div id="mpHome">
-  <div id="mpCard">
-   <button id="mpClose" aria-label="關閉" style="position:absolute;right:14px;top:12px;background:none;border:none;color:#8b99b3;font-size:22px;cursor:pointer;flex:none;padding:4px 8px">×</button>
-   <h3>澳門 GT 盃 <b>聯機</b></h3>
-   <div class="sub">同朋友較量圈速 · 東望洋 6.120 km</div>
-   <label>暱稱</label><input id="mpName" maxlength="10" placeholder="車手">
-   <div class="row"><button id="mpCreate">開新房間</button></div>
-   <div class="row"><input id="mpCode" maxlength="6" inputmode="numeric" placeholder="房間號碼（6 位數字）" style="letter-spacing:.3em"><button id="mpJoin" style="flex:0 0 34%">加入房間</button></div>
-   <div id="mpStatusHome"></div>
+ <div id="mpCard">
+  <button id="mpClose" aria-label="關閉" style="position:absolute;right:14px;top:12px;background:none;border:none;color:#8b99b3;font-size:22px;cursor:pointer;flex:none;padding:4px 8px">×</button>
+  <h3>澳門 GT 盃 <b>聯機</b></h3>
+  <div class="sub">同朋友較量圈速 · 東望洋 6.120 km</div>
+  <label>暱稱</label><input id="mpName" maxlength="10" placeholder="車手">
+  <label>我的角色</label>
+  <div class="row">
+   <button id="mpHostBtn">🏠 我是房主</button>
+   <button id="mpGuestBtn">🎮 我是玩家</button>
   </div>
- </div>
- <div id="mpPage" hidden>
-  <div id="mpSide">
-   <div class="mpHead">
-    <div><h3>聯機大廳</h3><div class="sub">東望洋 6.120 km · 澳門</div></div>
-    <div id="mpRoomCode"></div>
-   </div>
-   <div class="row"><button id="mpCopy">複製邀請連結</button><button id="mpLeave" class="ghost">離開房間</button></div>
-   <label>車手（人人都可以喺右邊揀車，即時生效）</label>
-   <ul id="mpList"></ul>
-   <label>賽制</label><div id="mpFmt" class="mpSeg"></div>
-   <label>AI 車數量</label><div id="mpCnt" class="mpSeg"></div>
-   <label>場地天氣</label><div id="mpWx" class="mpSeg"></div>
-   <label>碰撞</label><div id="mpBumpRow" class="mpSeg"></div>
-   <div id="mpStatusSide"></div>
+  <div class="row" id="mpJoinRow" hidden>
+   <input id="mpCode" maxlength="6" inputmode="numeric" placeholder="房間號碼（6 位數字）" style="letter-spacing:.3em">
+   <button id="mpJoin" style="flex:0 0 34%">加入房間</button>
   </div>
-  <div id="mpStage">
-   <div id="mpPick">
-    <div id="mpBrands" class="mpSeg"></div>
-    <div id="mpSeats" class="mpSeg"></div>
-    <div id="mpCarName"></div>
-   </div>
-   <div id="mpGoWrap"><button id="mpStart" class="gold">開始比賽</button></div>
-  </div>
+  <div id="mpStatusHome"></div>
  </div>`
 document.body.append(box)
+// In-garage room overlays: room code + roster on the left, settings above the bottom bar.
+const bar=document.createElement('div')
+bar.id='mpBar';bar.hidden=true
+bar.innerHTML=`
+ <span class="mpSeg" id="mpFmt"></span>
+ <span class="mpSeg" id="mpCnt"></span>
+ <span class="mpSeg" id="mpWx"></span>
+ <span class="mpSeg" id="mpBumpRow"></span>`
+document.body.append(bar)
+const panel=document.createElement('div')
+panel.id='mpPanel';panel.hidden=true
+panel.innerHTML=`
+ <div class="mpHead2"><b id="mpRoomCode"></b><button id="mpCopy" title="複製邀請連結">📋 複製</button></div>
+ <ul id="mpList"></ul>
+ <div id="mpStatusSide"></div>`
+document.body.append(panel)
 const $m=q=>box.querySelector(q)
 const nameInput=$m('#mpName'),codeInput=$m('#mpCode')
 try{nameInput.value=localStorage.getItem('macauMpName')||''}catch{}
@@ -174,42 +169,6 @@ nameInput.onchange=()=>{try{localStorage.setItem('macauMpName',nameInput.value.t
 const myName=()=>(nameInput.value.trim()||'車手').slice(0,10)
 const fmt=cfg=>(cfg.mode===1?'正賽 16 圈':'快賽 1 圈')+' · AI×'+(cfg.count!=null?cfg.count:17)+' · '+(cfg.bump?'碰撞':'幽靈車')
 
-function showHome(){
- $m('#mpHome').hidden=false;$m('#mpPage').hidden=true
- mpGarageRestore()
-}
-function showPage(){
- if(box.hidden)return // data-only refresh while the hall stays closed
- $m('#mpHome').hidden=true;$m('#mpPage').hidden=false
- // Keep the garage DOM laid out (visibility, not display) so the on-demand
- // showroom render still measures #orbit and paints the car into the stage.
- try{
-  const g=$('#garage')
-  if(g&&inGarage){g.hidden=false;g.style.visibility='hidden';g.style.pointerEvents='none'}
- }catch(e){}
- dirty=true // re-render the studio into the visible stage
- renderPicker()
-}
-function mpGarageRestore(){
- try{
-  const g=$('#garage')
-  if(g){g.style.visibility='';g.style.pointerEvents=''}
- }catch(e){}
-}
-function openLobby(prefill){
- box.hidden=false
- lockButtons(false)
- if(prefill)codeInput.value=prefill
- if(inRoom())showPage();else{showHome();showStatus('開新房間，或輸入朋友嘅房間號碼')}
- renderRoom()
-}
-function closeLobby(){
- box.hidden=true
- mpGarageRestore()
- if(inGarage&&!racing())try{$('#garage').hidden=false}catch(e){}
-}
-$m('#mpClose').onclick=closeLobby
-addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden&&state!=='race')closeLobby()})
 function showStatus(msg,err){
  const cls=err?'err':'',text=msg||''
  for(const id of ['#mpStatusHome','#mpStatusSide']){
@@ -220,55 +179,70 @@ function segRows(el,items,active,enabled,cb){
  el.innerHTML=items.map((t,i)=>'<button data-i="'+i+'" '+(enabled?'':'disabled')+' aria-pressed="'+(i===active)+'">'+esc(t)+'</button>').join('')
  ;[...el.children].forEach((b,i)=>b.onclick=()=>{if(enabled)cb(i)})
 }
-function renderPicker(){
- const brands=$m('#mpBrands'),seats=$m('#mpSeats'),nameEl=$m('#mpCarName')
- brands.innerHTML=garage.map(s=>'<button data-id="'+s.id+'" aria-pressed="'+(s.id===carSpec.id)+'">'+esc(s.make)+'</button>').join('')
- ;[...brands.children].forEach(b=>b.onclick=()=>{selectMake(Number(b.dataset.id));renderPicker()})
- const seatsOf=roster.filter(r=>r.spec.id===carSpec.id)
- seats.innerHTML=seatsOf.map(e=>'<button data-n="'+e.number+'" aria-pressed="'+(e.number===choice.number)+'" style="--c:#'+e.color.toString(16).padStart(6,'0')+'">'+number26(e.number)+' '+esc(e.driver)+'</button>').join('')
- ;[...seats.children].forEach(b=>b.onclick=()=>{const e=roster.find(q=>q.number===Number(b.dataset.n));if(e)showSelection(e);renderPicker()})
- nameEl.textContent=carSpec.make+' '+carSpec.model+' · '+number26(choice.number)+' '+choice.driver
+// Right-side launch button doubles as the guest ready toggle.
+function mpLaunchLabel(){
+ if(!inRoom()||!inGarage)return
+ const span=$('#launch span');if(!span)return
+ span.textContent=isHost()?'開始比賽':(me.ready?'取消準備':'準備')
 }
+function syncFormatLock(){
+ const f=$('#format');if(!f)return
+ f.classList.toggle('mpLock',inRoom()&&!isHost()&&inGarage)
+}
+function showRoomUI(){bar.hidden=false;panel.hidden=false;box.hidden=true;mpLaunchLabel();syncFormatLock()}
+function hideRoomUI(){bar.hidden=true;panel.hidden=true;syncFormatLock()}
+function openLobby(){
+ box.hidden=false
+ lockButtons(false)
+ showStatus('揀好角色：房主開房，玩家輸入房號加入')
+}
+function closeDialog(){box.hidden=true}
+$m('#mpClose').onclick=closeDialog
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden&&state!=='race')closeDialog()})
 function renderRoom(){
  const room=mp.room
- if(!room){showHome();return}
- showPage()
- $m('#mpRoomCode').textContent=room.code
+ if(!room){hideRoomUI();return}
  const hostOpen=room.host
+ document.getElementById('mpRoomCode').textContent=room.code
+ // roster with ready badges
  const rows=[...players.entries()].map(([id,p])=>{
   const e=roster.find(q=>q.number===p.num)
-  const tag=p.done?'完成 '+timeStr(p.time):racing()?'比賽中':'準備'
-  return '<li><i></i><b>'+esc(p.name)+(id===room.me?'（你）':'')+'</b><span class="car">'+esc((e?e.spec.make+' ':'')+number26(p.num))+'</span><small>'+esc(tag)+'</small></li>'
+  const tail=p.ready?'<s class="rdy">✓ 準備</s>':p.done?'<small>完成</small>':'<small>揀車中</small>'
+  return '<li><i></i><b>'+esc(p.name)+(id===room.me?'（你）':'')+'</b><span class="car">'+esc((e?e.spec.make+' ':'')+number26(p.num))+'</span>'+tail+'</li>'
  })
- $m('#mpList').innerHTML=rows.join('')
- segRows($m('#mpFmt'),['快賽 1 圈','正賽 16 圈'],room.cfg.mode,hostOpen,i=>{mode=i;options();syncCfg();renderRoom()})
- segRows($m('#mpWx'),skyPresets.map(s=>s.full),skyPresets.findIndex(s=>s.id===room.cfg.weather),hostOpen,i=>{setGuiaWeather(skyPresets[i].id);syncCfg();renderRoom()})
- segRows($m('#mpBumpRow'),['幽靈車（互穿）','碰撞（推撞）'],room.cfg.bump?1:0,hostOpen,i=>{room.cfg.bump=i===1;syncCfg();renderRoom()})
- const cnt=$m('#mpCnt')
+ document.getElementById('mpList').innerHTML=rows.join('')
+ // host settings strip (guests see values, disabled)
+ segRows(document.getElementById('mpFmt'),['快賽','正賽'],room.cfg.mode,hostOpen,i=>{mode=i;options();syncCfg();renderRoom()})
+ const cnt=document.getElementById('mpCnt')
  if(hostOpen){
-  cnt.innerHTML='<button id="mpCntM">−</button><b id="mpCntV">AI 車 ×'+room.cfg.count+'</b><button id="mpCntP">＋</button>'
+  cnt.innerHTML='<button id="mpCntM">−</button><b>AI×'+room.cfg.count+'</b><button id="mpCntP">＋</button>'
   const set=n=>{room.cfg.count=Math.max(0,Math.min(17,n));syncCfg();renderRoom()}
-  $m('#mpCntM').onclick=()=>set(room.cfg.count-3)
-  $m('#mpCntP').onclick=()=>set(room.cfg.count+3)
- }else cnt.innerHTML='<b>AI 車 ×'+room.cfg.count+'</b><span style="color:#77839a;font-size:12px">（房主設定）</span>'
- $m('#mpStart').textContent=racing()?'重新開始':'開始比賽'
- $m('#mpStart').disabled=!hostOpen
- if(!hostOpen)showStatus('等待房主開始比賽…（'+fmt(room.cfg)+'）')
- else showStatus(racing()?'上一場結束，可以再賽':'執好車、設定好一切，按開始（'+fmt(room.cfg)+'）')
+  document.getElementById('mpCntM').onclick=()=>set(room.cfg.count-3)
+  document.getElementById('mpCntP').onclick=()=>set(room.cfg.count+3)
+ }else cnt.innerHTML='<b>AI×'+room.cfg.count+'</b>'
+ segRows(document.getElementById('mpWx'),skyPresets.map(s=>s.full),skyPresets.findIndex(s=>s.id===room.cfg.weather),hostOpen,i=>{setGuiaWeather(skyPresets[i].id);syncCfg();renderRoom()})
+ segRows(document.getElementById('mpBumpRow'),['幽靈','碰撞'],room.cfg.bump?1:0,hostOpen,i=>{room.cfg.bump=i===1;syncCfg();renderRoom()})
+ showRoomUI()
+ const rdy=[...players.values()].filter(p=>p.ready).length
+ if(!hostOpen)showStatus(me.ready?'已準備，等房主開始…':'揀好車之後按右下角「準備」')
+ else showStatus(racing()?'上一場結束，可以再賽':rdy>0?rdy+'/'+players.size+' 人準備 · 按右下角開始':'設定完成，按右下角開始（'+fmt(room.cfg)+'）')
 }
-$m('#mpCreate').onclick=()=>{codeInput.value='';createRoom()}
-$m('#mpStart').onclick=()=>{if(isHost())startBroadcast()}
- $m('#mpJoin').onclick=()=>{
-  const code=codeInput.value.trim()
-  if(!/^[0-9]{4,8}$/.test(code))return showStatus('請輸入 6 位數字房間號碼',true)
-  joinRoom(code)
- }
-codeInput.onkeydown=e=>{if(e.key==='Enter')$m('#mpJoin').click()}
-$m('#mpCopy').onclick=()=>{
+$m('#mpHostBtn').onclick=()=>{nameInput.onchange();createRoom()}
+$m('#mpGuestBtn').onclick=()=>{$m('#mpJoinRow').hidden=false;$m('#mpHostBtn').disabled=$m('#mpGuestBtn').disabled=true;showStatus('輸入房主俾你嘅 6 位數字房號')}
+document.getElementById('mpJoin') // joined via panel bindings below
+const joinBtn=document.getElementById('mpJoin')
+joinBtn.onclick=()=>{
+ const code=codeInput.value.trim()
+ if(!/^[0-9]{4,8}$/.test(code))return showStatus('請輸入 6 位數字房間號碼',true)
+ joinRoom(code)
+}
+codeInput.onkeydown=e=>{if(e.key==='Enter')joinBtn.click()}
+document.getElementById('mpCopy').onclick=()=>{
+ if(!mp.room)return
  const link=location.origin+location.pathname+'?room='+mp.room.code
  ;(navigator.clipboard?.writeText(link)||Promise.reject()).then(()=>toast('邀請連結已複製'),()=>showStatus(link))
 }
-$m('#mpLeave').onclick=leaveRoom
+document.getElementById('mpLeave').onclick=leaveRoom
 
 // garage entry buttons: quality cycle + multiplayer
 function garageButton(){
@@ -294,7 +268,7 @@ addEventListener('keydown',e=>{
  if(e.key==='Tab'&&!e.repeat&&state==='race'&&!inGarage){e.preventDefault();boardOn=true}
  else if(e.key==='Escape'&&!e.repeat){
   if(state==='race')pause()
-  else if(!box.hidden)closeLobby()
+  else if(!box.hidden)closeDialog()
  }
 })
 addEventListener('keyup',e=>{if(e.key==='Tab')boardOn=false})
@@ -393,7 +367,7 @@ function guestWatch(room){
   if(now()-room.lastHost>HOST_TTL){
    // Clear the orphaned retained snapshot so nobody else joins a dead room.
    try{room.mq.publish(T_PREFIX+room.code+'/lobby','',{retain:true})}catch(e){}
-   teardown();toast('同房主失去聯絡，房間已解散');openLobby()
+   teardown();toast('同房主失去聯絡，房間已解散');closeDialog()
   }
  },HB_MS)
 }
@@ -457,7 +431,7 @@ function lockButtons(on){$m('#mpCreate').disabled=$m('#mpJoin').disabled=on}
 function leaveRoom(){
  const hadRoom=inRoom()
  teardown()
- if(hadRoom){toast('已離開房間');closeLobby()}
+ if(hadRoom){toast('已離開房間');closeDialog()}
 }
 function teardown(){
  const room=mp.room
@@ -504,6 +478,8 @@ function hostOnMsg(msg){
    if(p.group&&p.gnum!==p.num){scene.remove(p.group);p.group=null}
    renderRoom();break}
   case 'restart':if(state!=='race')startBroadcast();break
+  case 'ready':{const p=players.get(id);if(p){p.ready=!!msg.v}
+   broadcastPlayers();renderRoom();break}
   case 'hb':if(msg.ping!=null)pubLobby(Object.assign({t:'pong',to:id,t0:msg.ping,th:now()}));break
   case 'done':{const p=players.get(id);if(p){p.done=true;p.time=msg.time}
    mp.room.raceOver=true
@@ -516,7 +492,7 @@ function applyBye(msg){
  if(p){players.delete(msg.id);if(p.group)scene.remove(p.group)}
  const i=mp.room.order.indexOf(msg.id);if(i>-1)mp.room.order.splice(i,1)
  if(msg.id!==mp.room.hostId)toast(p?p.name+' 離開咗房間':'')
- else{teardown();toast('房主離開，房間已解散');openLobby();return}
+ else{teardown();toast('房主離開，房間已解散');closeDialog();return}
  renderRoom()
 }
 
@@ -531,7 +507,7 @@ function guestOnMsg(msg){
    if(room.stall)clearTimeout(room.stall)
    for(const q of msg.list||[]){
     const p=players.get(q.id)||{latest:null,buf:[],group:null,gnum:0,sprite:null}
-    Object.assign(p,{name:q.name,num:q.num,host:q.host,done:q.done,time:q.time})
+    Object.assign(p,{name:q.name,num:q.num,host:q.host,done:q.done,time:q.time,ready:!!q.ready})
     players.set(q.id,p)
    }
    for(const id of [...players.keys()])if(!(msg.list||[]).some(q=>q.id===id)){const p=players.get(id);if(p&&p.group)scene.remove(p.group);players.delete(id)}
@@ -548,7 +524,7 @@ function guestOnMsg(msg){
    room.lastHost=now()
    for(const q of msg.list||[]){
     const p=players.get(q.id)||{latest:null,buf:[],group:null,gnum:0,sprite:null}
-    Object.assign(p,{name:q.name,num:q.num,host:q.host,done:q.done,time:q.time})
+    Object.assign(p,{name:q.name,num:q.num,host:q.host,done:q.done,time:q.time,ready:!!q.ready})
     players.set(q.id,p)
     if(p.group&&p.gnum!==q.num){scene.remove(p.group);p.group=null}
    }
@@ -573,7 +549,7 @@ function guestOnMsg(msg){
    room.raceOver=true
    toast(msg.name+' 完成 '+timeStr(msg.time));break}
   case 'bye':applyBye(msg);break
-  case 'closed':teardown();toast('房主已解散房間');openLobby();break
+  case 'closed':teardown();toast('房主已解散房間');closeDialog();break
   case 'full':failRoom('房間已滿（上限 '+MAX_PLAYERS+' 人）');break
  }
 }
@@ -600,7 +576,7 @@ function applyStart(){
  startMpRace(cfg,delay)
 }
 function playersSnapshot(){
- return [...players.entries()].map(([pid,q])=>({id:pid,name:q.name,num:q.num,host:q.host,done:q.done,time:q.time}))
+ return [...players.entries()].map(([pid,q])=>({id:pid,name:q.name,num:q.num,host:q.host,done:q.done,time:q.time,ready:!!q.ready}))
 }
 function broadcastPlayers(except){const room=mp.room;if(room)broadcast({t:'players',order:room.order,list:playersSnapshot()},except)}
 function syncCfg(){
@@ -634,7 +610,7 @@ function startMpRace(cfg,delaySec){
  coach73.clear();probeMix.value=0
  inGarage=false;drag=null
  document.body.classList.remove('inpits');$('#garage').hidden=true
- closeLobby();restoreRenderSize()
+ hideRoomUI();restoreRenderSize()
  lapIndex=0;lapTotal=mode===1?16:1
  reset();clearTrails();resetClock()
  const order=room.order,meIdx=order.indexOf(room.me)
@@ -658,6 +634,9 @@ function startMpRace(cfg,delaySec){
  // Schedule the lights-out to land on the shared start moment, not "whenever
  // this client happened to receive the start message".
  if(delaySec!=null)startLights=Math.max(48,Math.min(1440,Math.round(delaySec*240)))
+ // A fresh grid clears the ready flags.
+ me.ready=false
+ for(const p of players.values())p.ready=false
  // Remote cars: dedicated groups so bot meshes stay untouched.
  const t0=now()
  for(const [id,p] of players){
@@ -990,8 +969,16 @@ show=(title,desc,btn)=>{
 }
 start=()=>{
  if(state==='pause'||!inRoom())return origStart()
- // In a room: the go button / Enter / 車庫 launch all request a synced race start.
- if(state==='done'&&mp.room.raceOver||state==='ready'||state==='done'){
+ // In the garage-with-room the launch button changes meaning per role.
+ if(inGarage){
+  if(isHost()){if(state!=='race')startBroadcast();return}
+  me.ready=!me.ready
+  toHost({t:'ready',v:me.ready})
+  mpLaunchLabel()
+  toast(me.ready?'已準備，等房主開始':'已取消準備')
+  return
+ }
+ if(state==='done'&&mp.room.raceOver){
   if(isHost())startBroadcast()
   else{toHost({t:'restart'});toast('已通知房主開始')}
   return
@@ -1001,9 +988,8 @@ start=()=>{
 toPits=()=>{
  origToPits()
  mp.live=false
- mpGarageRestore()
  for(const p of players.values())if(p.group){scene.remove(p.group);p.group=null}
- if(inRoom()){openLobby();renderRoom()}
+ if(inRoom())renderRoom()
 }
 weatherChange=step=>guardWeather(step)
 showSelection=e=>{
@@ -1016,6 +1002,8 @@ showSelection=e=>{
  }else toHost({t:'car',num:choice.number})
  renderRoom()
 }
+const origOptions=options
+options=()=>{origOptions();mpLaunchLabel()}
 go.onclick=()=>start()
 $('#toGarage').onclick=()=>toPits()
 
@@ -1023,6 +1011,6 @@ $('#toGarage').onclick=()=>toPits()
 const roomParam=(new URLSearchParams(location.search).get('room')||'').trim()
 if(/^[0-9]{4,8}$/.test(roomParam)){
  // Invited via ?room=CODE — wait for the garage to settle, then join.
- setTimeout(()=>{openLobby(roomParam.toUpperCase());joinRoom(roomParam.toUpperCase())},600)
+ setTimeout(()=>{openLobby();codeInput.value=roomParam.toUpperCase();joinRoom(roomParam.toUpperCase())},600)
 }
 })()
