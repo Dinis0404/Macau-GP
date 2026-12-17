@@ -15,10 +15,12 @@ const ROOM_PREFIX='macaugp26-'
 const PEER_ICE={config:{iceServers:[
  {urls:'stun:stun.l.google.com:19302'},
  {urls:'stun:global.stun.twilio.com:3478'},
+ {urls:'stun:stun.cloudflare.com:3478'},
  {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
  {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
  {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
 ]}}
+const NET_ERRS=['network','server-error','socket-error','socket-closed']
 const MAX_PLAYERS=8,SEND_MS=50,RENDER_DELAY=130,EXTRAPOLATE=.32,TICKS_PER_M=L/6120
 const DOTS=['#5ffbe0','#ffd24d','#ff8adf','#9dc2ff','#9fef6a','#ffa25f','#c7a2ff','#7fd7ff']
 const me={done:false,time:null}
@@ -210,6 +212,28 @@ function handleDeath(conn){
  }
 }
 function send(conn,msg){try{conn.send(msg)}catch(e){}}
+// Mobile browsers kill the signaling WebSocket within seconds of the tab being
+// backgrounded, which strands the room and stalls every later join attempt.
+// Keep the socket alive and re-establish it on return to the foreground.
+function keepSignaling(peer,room){
+ const poke=()=>{
+  if(mp.room!==room||peer.destroyed)return
+  if(peer.disconnected){
+   showStatus(room.host?'訊號服務暫斷，重連中…（返入遊戲頁面會自動恢復）':'訊號服務重連中…')
+   try{peer.reconnect()}catch(e){}
+  }
+ }
+ room.poke=poke
+ peer.on('disconnected',poke)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poke()})
+ const iv=setInterval(()=>{
+  if(mp.room!==room||peer.destroyed){clearInterval(iv);return}
+  if(peer.disconnected)poke()
+ },8000)
+ peer.on('open',()=>{
+  if(mp.room===room)showStatus(room.host?'房間已開 · 等待車手加入':'已加入房間 '+room.code)
+ })
+}
 function broadcast(msg,except){
  for(const [id,conn] of mp.room.conns)if(id!==except)send(conn,msg)
 }
@@ -237,8 +261,10 @@ function createRoom(){
   })
   peer.on('error',e=>{
    if(e.type==='unavailable-id'){peer.destroy();mp.room=null;createRoom();return}
+   if(NET_ERRS.includes(e.type)){if(room.poke)room.poke();return}
    failRoom('訊號服務錯誤：'+(e.type||e.message))
   })
+  keepSignaling(peer,room)
  }).catch(e=>failRoom(e.message))
 }
 function hostDrop(id){
@@ -266,17 +292,32 @@ function joinRoom(code){
    wire(conn,msg=>guestOnMsg(conn,msg))
    conn.on('open',()=>send(conn,{t:'hi',name,num:choice.number}))
    conn.on('close',()=>{if(mp.room===room){teardown();toast('房主離開，房間已解散');openLobby()}})
-   showStatus('加入房間 '+code+' …')
+   showStatus('加入房間 '+code+' …（建立 P2P 連線）')
+   // Show the ICE negotiation stage so a stall is never silent.
+   const pc=conn.peerConnection
+   const iceTag={checking:'協商中…',connected:'已接通 ✓',completed:'已接通 ✓',failed:'直連失敗，改試中繼…',disconnected:'連線不穩…'}
+   if(pc)pc.oniceconnectionstatechange=()=>{
+    if(mp.room!==room)return
+    const tag=iceTag[pc.iceConnectionState]
+    if(tag)showStatus('加入房間 '+code+' …（'+tag+'）')
+   }
+   // Never hang forever: after 25s without a live channel, say so clearly.
+   room.stall=setTimeout(()=>{
+    if(mp.room===room&&!room.cfg&&!conn.open)
+     failRoom('25 秒未能接通房主。多數係網絡阻隔或房主頁面被手機暫停：請房主返入遊戲頁面開返房間，或雙方改用流動數據、避免公共 WiFi／VPN 再試。')
+   },25000)
   })
   peer.on('error',e=>{
-   if(e.type==='peer-unavailable')failRoom('搵唔到房間 '+code+'，請核對號碼')
+   if(e.type==='peer-unavailable')failRoom('搵唔到房間 '+code+' — 房主可能已離開遊戲頁面。請房主返入遊戲開返房間，或核對房號再試')
+   else if(NET_ERRS.includes(e.type)){if(room.poke)room.poke();return}
    else failRoom('訊號服務錯誤：'+(e.type||e.message))
   })
+  keepSignaling(peer,room)
  }).catch(e=>failRoom(e.message))
 }
 function failRoom(msg){
  lockButtons(false);showStatus(msg,true)
- if(mp.room){try{mp.room.peer.destroy()}catch{}mp.room=null}
+ if(mp.room){try{if(mp.room.stall)clearTimeout(mp.room.stall)}catch{}try{mp.room.peer.destroy()}catch{}mp.room=null}
 }
 function lockButtons(on){$m('#mpCreate').disabled=$m('#mpJoin').disabled=on}
 function leaveRoom(){
@@ -343,6 +384,7 @@ function guestOnMsg(conn,msg){
  switch(msg.t){
   case 'room':{
    room.cfg=msg.cfg;room.order=msg.order.slice()
+   if(room.stall)clearTimeout(room.stall)
    for(const q of msg.list){
     const p=players.get(q.id)||{latest:null,buf:[],group:null,gnum:0,sprite:null}
     Object.assign(p,{name:q.name,num:q.num,host:q.host,done:q.done,time:q.time})
