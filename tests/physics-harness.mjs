@@ -1386,6 +1386,42 @@ function runV1Suite() {
     assert(peakBeta < 42 && maxYaw < 2.6, `drift spun out: peakBeta ${f1(peakBeta)}°, maxYaw ${f2(maxYaw)}`)
     return `HB minRPM ${f0(minHbRpm)}, peak β ${f1(peakBeta)}°, drift ${f2(driftSec)} s, maxYaw ${f2(maxYaw)} rad/s, exit β ${f1(endBeta)}°`
   })
+  check('human-keyboard handbrake drift (Space+D hold & counter-steer recovery without spinout)', () => {
+    const openTrack = Object.assign(Object.create(T), { half: () => 500, lane: () => 500 })
+    const runDrift = (holdSec, counterSec, totalSec) => {
+      const c = v1Car(31)
+      const p = P.createState(c.cp, 110 / 3.6)
+      const q = { d: 400, x: 0, heading: openTrack.angle(400) }
+      let rearLocked = false, maxB = 0, driftSec = 0
+      const steps = Math.round(totalSec / STEP)
+      for (let i = 0; i < steps; i++) {
+        const sec = i * STEP
+        const hb = sec < holdSec ? 1 : 0
+        const steer = sec < holdSec ? 1 : (sec < holdSec + counterSec ? -1 : 0)
+        P.stepVehicle(p, c.cp, openTrack, q, { steer, gas: 1, brake: 0, handbrake: hb, absEnabled: true, tcEnabled: true }, { wet: 0 }, STEP, cfg)
+        const tel = P.getTelemetry(p)
+        const b = Math.abs(tel.bodySlipAngleDeg)
+        if (hb && tel.wheels.some(w => !w.front && w.locked)) rearLocked = true
+        maxB = Math.max(maxB, b)
+        if (b >= 10 && b <= 38) driftSec += STEP
+      }
+      const end = P.getTelemetry(p)
+      return { rearLocked, maxB, driftSec, endBeta: Math.abs(end.bodySlipAngleDeg), endSpeedKmh: end.speedKmh }
+    }
+    const neutral = runDrift(0.50, 0, 2.50)
+    assert(neutral.rearLocked, 'handbrake did not lock rear wheels during 0.50s hold')
+    assert(neutral.maxB >= 18 && neutral.maxB < 42, `0.50s Space+D drift angle out of range: ${f1(neutral.maxB)}°`)
+    assert(neutral.driftSec >= 0.5, `0.50s Space+D drift duration too short: ${f2(neutral.driftSec)} s`)
+    assert(neutral.endBeta < 5, `0.50s Space+D did not settle cleanly: endBeta=${f1(neutral.endBeta)}°`)
+    assert(neutral.endSpeedKmh > 100, `0.50s Space+D bogged speed down: ${f1(neutral.endSpeedKmh)} km/h`)
+
+    const counter = runDrift(0.40, 0.40, 2.50)
+    assert(counter.rearLocked, 'handbrake did not lock rear wheels during 0.40s+counter test')
+    assert(counter.maxB < 38, `counter-steer triggered snap spinout: maxB=${f1(counter.maxB)}°`)
+    assert(counter.endBeta < 5, `counter-steer did not settle cleanly: endBeta=${f1(counter.endBeta)}°`)
+    assert(counter.endSpeedKmh > 110, `counter-steer lost too much speed: ${f1(counter.endSpeedKmh)} km/h`)
+    return `neutral maxB ${f1(neutral.maxB)}° (${f2(neutral.driftSec)} s, exit ${f0(neutral.endSpeedKmh)} km/h); counter maxB ${f1(counter.maxB)}° (exit ${f0(counter.endSpeedKmh)} km/h)`
+  })
 
   group('V1: continuous wetness gradient')
   const wetLevels = [0, 0.54, 0.78, 1.0]

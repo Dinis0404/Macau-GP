@@ -164,11 +164,13 @@ function contact(w,p,h,drive,grip,c){
  let fx=0,fy=0,slip=0
  for(let j=0;j<n;j++){
   slip=(w.omega*R-vx)/reg
-  let long=slip/T.longSlip,q2=long*long+lat*lat
-
+  let long=slip/T.longSlip
+  const hCap=(B.handLongCap||6.4)/(1+(B.handLatHold||1.45)*Math.abs(lat))
+  const longEff=hand>0?long*(1-hand)+clamp(long,-hCap,hCap)*hand:long
+  const q2=longEff*longEff+lat*lat
   const scale=max*(plateau+(1.08-plateau)/(1+.14*q2*q2))*Math.tanh(1.72*Math.sqrt(q2))/Math.sqrt(q2+1e-15)
-  const force=long*scale
-  fx+=force;fy+=lat*scale*T.lateralScale
+  const force=longEff*scale
+  fx+=force*(1-hand*(1-(B.handDrag??.60)));fy+=lat*scale*T.lateralScale
   let next=w.omega+(drive-R*force)*invI
   w.omega=Math.sign(next)*Math.max(0,Math.abs(next)-brake*invI)
   w.spin=(w.spin+w.omega*dt)%(2*Math.PI)
@@ -192,7 +194,8 @@ function integrate(p,h,input,gas,brake,grade,camber,vertical,t,d,side,a,b,c){
  if(!input&&Math.abs(p.rack)<.001)p.rack=0
  const baseLock=Math.min(S.max,S.base+S.range/(1+(speed/S.knee)**2))
  const lock=counter?Math.min(S.max,baseLock+Math.abs(beta)*S.counterGain):baseLock
- const sat=S.casterGain>0&&p.u>3&&input*beta>=0?clamp(beta*S.casterGain*clamp((Math.abs(beta)-.05)/.10,0,1)*(1-Math.abs(p.rack)*.55),-.38,.38):0
+ const satGain=S.casterGain+(S.driftCasterGain||0)*clamp((Math.abs(beta)-(S.driftCasterStart||.35))/.22,0,1)
+ const sat=satGain>0&&p.u>3&&input*beta>=0?clamp(beta*satGain*clamp((Math.abs(beta)-.05)/.10,0,1)*(1-Math.abs(p.rack)*.85),-.72,.72):0
  p.steer=clamp(lock*p.rack+sat,-S.max,S.max)
  p.gas=approach(p.gas,gas,h,gas>p.gas?c.engine.openTau:c.engine.closeTau)
  p.brake=approach(p.brake,brake,h,brake?c.brake.applyTime:c.brake.releaseTime)
@@ -376,7 +379,7 @@ function stepVehicle(p,car,t,q,input={},env={},h=car.config.STEP,c=car.config){
  p.tcEnabled=input.tcEnabled??env.tcEnabled??p.tcEnabled
  p.handbrake=clamp(input.handbrake||0,0,1)
  const slipNow=p.u>3?Math.abs(Math.atan2(p.w,Math.abs(p.u))):0
- p.handGrace=p.handbrake>0?c.tc.handGrace:(p.handGrace>0&&slipNow>.14&&p.gas>.25?Math.min(c.tc.handGrace,p.handGrace):Math.max(0,p.handGrace-h))
+ p.handGrace=p.handbrake>0?c.tc.handGrace:Math.max(0,p.handGrace-h*(slipNow>.14&&p.gas>.25?.25:1.6))
  p.handPressure=approach(p.handPressure,p.handbrake,h,p.handbrake>p.handPressure?c.brake.handApply:c.brake.handRelease)
  if(p.handPressure<.001)p.handPressure=0
  const [gas,brake]=selectDrive(p,h,clamp(input.gas??input.throttle??input.forward??0,0,1),clamp(input.brake||0,0,1),input.back??input.reverse)
