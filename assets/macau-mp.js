@@ -48,6 +48,7 @@ function applyQuality(){
   if(typeof renderWidth==='number'&&renderWidth>cap){renderWidth=cap;gl.setSize(cap,cap*9/16,false)}
   gl.shadowMap.enabled=Q_SHADOW[qLevel]
   scene.traverse(o=>{if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>m.needsUpdate=true)})
+  dirty=true // the on-demand showroom must repaint after a resize
  }catch(e){}
 }
 function setQuality(q,quiet){
@@ -175,27 +176,24 @@ const fmt=cfg=>(cfg.mode===1?'正賽 16 圈':'快賽 1 圈')+' · AI×'+(cfg.cou
 
 function showHome(){
  $m('#mpHome').hidden=false;$m('#mpPage').hidden=true
- mpCanvasRestore()
+ mpGarageRestore()
 }
 function showPage(){
  if(box.hidden)return // data-only refresh while the hall stays closed
  $m('#mpHome').hidden=true;$m('#mpPage').hidden=false
- if(inGarage)try{$('#garage').hidden=true}catch(e){}
- // The garage layout parked the WebGL canvas in its left column; slide it into
- // the stage (same size, same studio framing — just re-centred).
+ // Keep the garage DOM laid out (visibility, not display) so the on-demand
+ // showroom render still measures #orbit and paints the car into the stage.
  try{
-  const cv=gl.domElement
-  if(!cv.dataset.mpLeft){cv.dataset.mpLeft=cv.style.left||'';cv.dataset.mpTop=cv.style.top||''}
-  const stW=Math.max(0,innerWidth-400),cvW=cv.clientWidth||704,cvH=cv.clientHeight||528
-  cv.style.left=Math.round(400+Math.max(0,(stW-cvW)/2))+'px'
-  cv.style.top=Math.max(0,Math.round((innerHeight-cvH)/2))+'px'
+  const g=$('#garage')
+  if(g&&inGarage){g.hidden=false;g.style.visibility='hidden';g.style.pointerEvents='none'}
  }catch(e){}
+ dirty=true // re-render the studio into the visible stage
  renderPicker()
 }
-function mpCanvasRestore(){
+function mpGarageRestore(){
  try{
-  const cv=gl.domElement
-  if(cv.dataset.mpLeft!==undefined){cv.style.left=cv.dataset.mpLeft;cv.style.top=cv.dataset.mpTop;delete cv.dataset.mpLeft;delete cv.dataset.mpTop}
+  const g=$('#garage')
+  if(g){g.style.visibility='';g.style.pointerEvents=''}
  }catch(e){}
 }
 function openLobby(prefill){
@@ -207,7 +205,7 @@ function openLobby(prefill){
 }
 function closeLobby(){
  box.hidden=true
- mpCanvasRestore()
+ mpGarageRestore()
  if(inGarage&&!racing())try{$('#garage').hidden=false}catch(e){}
 }
 $m('#mpClose').onclick=closeLobby
@@ -1002,6 +1000,7 @@ start=()=>{
 toPits=()=>{
  origToPits()
  mp.live=false
+ mpGarageRestore()
  for(const p of players.values())if(p.group){scene.remove(p.group);p.group=null}
  if(inRoom()){openLobby();renderRoom()}
 }
