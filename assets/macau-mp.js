@@ -638,11 +638,11 @@ function startMpRace(cfg,delaySec){
  lapIndex=0;lapTotal=mode===1?16:1
  reset();clearTrails();resetClock()
  const order=room.order,meIdx=order.indexOf(room.me)
+ const pool=fleet.filter(q=>q!==displayCar)
+ const count=Math.max(0,Math.min(17,room.cfg.count|0))
  const total=order.length+count
  // Rebuild remote groups (livery may have changed in the garage).
  for(const p of players.values())if(p.group){scene.remove(p.group);p.group=null}
- const pool=fleet.filter(q=>q!==displayCar)
- const count=Math.max(0,Math.min(17,room.cfg.count|0))
  cars=[displayCar,...pool.slice(0,count)]
  for(const q of cars)scene.add(q)
  bots=cars.slice(1).map((q,k)=>{ // bots fill the front of the grid, humans the rear blocks
