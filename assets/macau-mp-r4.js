@@ -194,6 +194,7 @@ function syncFormatLock(){
  f.classList.toggle('mpLock',inRoom()&&!isHost()&&inGarage)
 }
 function showRoomUI(){
+ if(!inGarage)return // during a race the overlays stay hidden
  bar.hidden=panel.hidden=false
  bar.classList.add('on');panel.classList.add('on')
  box.hidden=true
