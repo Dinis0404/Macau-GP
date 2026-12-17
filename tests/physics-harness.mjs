@@ -264,6 +264,8 @@ class MockElement {
 
 function makeFakeAudio() {
   const stats = { params: 0, targetWrites: 0, directValueWrites: 0, sourcesStarted: 0, oscillatorsStarted: 0, oneShotStarts: 0 }
+  const continuousBandpass = []
+  let trackingContinuous = true
   function makeParam(initial = 0) {
     let value = initial
     const p = {
@@ -295,7 +297,8 @@ function makeFakeAudio() {
       return { name: 'gain', gain: makeParam(1), connect(d) { return d }, disconnect() {} }
     },
     createBiquadFilter() {
-      return { name: 'filter', type: 'lowpass', frequency: makeParam(350), Q: makeParam(1), gain: makeParam(0), connect(d) { return d }, disconnect() {} }
+      const f = { name: 'filter', type: 'lowpass', frequency: makeParam(350), Q: makeParam(1), gain: makeParam(0), connect(d) { if (trackingContinuous && d && d.gain) continuousBandpass.push({ filt: f, gain: d.gain }); return d }, disconnect() {} }
+      return f
     },
     createBuffer(channels, length, rate) {
       const data = new Float32Array(length)
@@ -316,7 +319,7 @@ function makeFakeAudio() {
       }
     }
   }
-  return { ctx, stats }
+  return { ctx, stats, continuousBandpass, setTrackContinuous: v => { trackingContinuous = v } }
 }
 
 function makeMockThree() {
@@ -528,6 +531,7 @@ async function runModuleTests() {
       assert(fb.attachAudio(null) === false && fb.attachAudio(undefined) === false, 'invalid context must be rejected safely')
       const fake = makeFakeAudio()
       assert(fb.attachAudio(fake.ctx) === true, 'attachAudio failed on valid context')
+      fake.setTrackContinuous(false)
       assert(newAudioCalls === 0, 'module must NEVER construct its own AudioContext')
       const nodesAfter = fake.stats.params + fake.stats.sourcesStarted + fake.stats.oscillatorsStarted
       assert(fb.attachAudio(fake.ctx) === true, 'reattach same context failed')
@@ -562,6 +566,15 @@ async function runModuleTests() {
       fb.reset()
       fb.update({ telemetry: t2, dt: 1 / 60, inRace: true, view: 0 })
       assert(fake.stats.oneShotStarts === startsBeforeReset, 'reset followed by same seq must not fire impact')
+      fb.setAudioEnabled(true)
+      const cruise = sampleTelemetry({
+        impactSeq: 2, speedMs: 50, speedKmh: 180, frontTireSlip: 0.06, rearTireSlip: 0.08,
+        frontSlipAngleDeg: 0.5, rearSlipAngleDeg: 0.5, brake: 0, wetness: 0, wallContactActive: false, scrapeIntensity: 0, wallSlideSpeed: 0, kerbIntensity: 0, absActive: false,
+        wheels: sampleTelemetry().wheels.map(w => ({ ...w, locked: false, absActive: false, slipRatio: 0.07, slipAngle: 0.01, combinedSlip: 0.4 }))
+      })
+      for (let i = 0; i < 30; i++) fb.update({ telemetry: cruise, dt: 1 / 60, inRace: true, view: 0 })
+      const leaked = fake.continuousBandpass.filter(b => b.filt.type === 'bandpass' && b.filt.frequency.value >= 400 && b.gain.value > 0.001)
+      assert(leaked.length === 0, 'straight-line cruise leaked screech gain: ' + JSON.stringify(leaked.map(b => ({ f: b.filt.frequency.value, g: b.gain.value }))))
       fb.update({ telemetry: null, dt: 0, inRace: false })
       fb.update({ telemetry: { impactSeq: 'x', wheels: [null] }, dt: NaN })
       assert(fake.stats.directValueWrites === 0, 'invalid telemetry wrote .value')
@@ -687,6 +700,17 @@ async function runModuleTests() {
       driverMax = Math.max(driverMax, Math.abs(o.shakeX) + Math.abs(o.shakeY) + Math.abs(o.shakeZ) + Math.abs(o.shakeRoll) * 5)
     }
     assert(driverMax < chaseM * 0.8 && driverMax > 0, 'driver view shake should be damped but present: ' + driverMax + ' vs ' + chaseM)
+
+    // Progressive dynamic FOV: strong speed expansion at 252 km/h and compression under heavy braking.
+    fb.reset()
+    let cruiseFov = 0
+    const fast = sampleTelemetry({ impactSeq: 0, wallContactActive: false, speedMs: 70, ax: 4, ay: 0 })
+    for (let i = 0; i < 45; i++) cruiseFov = fb.update({ telemetry: fast, carMesh, dt: 1 / 60, inRace: true, view: 0 }).fovDelta
+    assert(cruiseFov >= 10, 'high-speed FOV expansion too weak: ' + cruiseFov)
+    const hardBrake = sampleTelemetry({ impactSeq: 0, wallContactActive: false, speedMs: 30, ax: -18, ay: 0 })
+    let brakeFov = cruiseFov
+    for (let i = 0; i < 45; i++) brakeFov = fb.update({ telemetry: hardBrake, carMesh, dt: 1 / 60, inRace: true, view: 0 }).fovDelta
+    assert(brakeFov < cruiseFov - 2, 'heavy braking did not compress FOV: brake=' + brakeFov + ' cruise=' + cruiseFov)
 
     const mobileScene = makeMockScene()
     fb.init({ scene: mobileScene, THREE: mock.THREE, mobileRender: true })

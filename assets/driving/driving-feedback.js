@@ -63,10 +63,10 @@ function clearOut(){
 // ---------------------------------------------------------------------------
 function paramSet(param,value,time,tau=0.03){
  if(!param||typeof param.setTargetAtTime!=='function')return
- if(!finite(value))return
+ if(typeof value!=='number'||!Number.isFinite(value))return
  try{param.setTargetAtTime(value,finite(time),Math.max(0.0005,finite(tau,0.03)))}catch{}
 }
-function audioNow(){return audio&&finite(audio.currentTime)?audio.currentTime:0}
+function audioNow(){return audio&&typeof audio.currentTime==='number'&&Number.isFinite(audio.currentTime)?audio.currentTime:0}
 function canNode(method){return audio&&typeof audio[method]==='function'}
 function connect(a,b){try{if(a&&typeof a.connect==='function')a.connect(b)}catch{}return b}
 function disconnect(nodes){for(const n of nodes){try{if(n&&typeof n.disconnect==='function')n.disconnect()}catch{}}}
@@ -137,7 +137,11 @@ function buildAudio(){
  if(canNode('createGain')){
   try{master=audio.createGain();connect(master,audio.destination)}catch{master=null}
  }else master=null
- if(master)paramSet(master.gain,audioEnabled?MASTER_LEVEL:0,now,0.03)
+ if(master){
+  const mVal=audioEnabled?MASTER_LEVEL:0
+  if(typeof master.gain.setValueAtTime==='function')master.gain.setValueAtTime(mVal,now)
+  paramSet(master.gain,mVal,now,0.03)
+ }
  noiseBuffer=makeNoise(1.4)
 
  // Continuous guardrail scrape: band-passed metallic noise.
