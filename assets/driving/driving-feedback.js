@@ -767,20 +767,20 @@ function updateCamera(dt,t,args,impact,live){
   shakeRoll+=krb*0.0025*Math.cos(tm*104)
  }
  // Lateral inertia offset (metres) and subtle body-slip roll.
- const latTarget=clamp(-ay*0.0021-clamp(slip/90,-1,1)*0.012,-0.05,0.05)*rm*viewScale
+ const latTarget=clamp(-ay*0.0012-clamp(slip/90,-1,1)*0.010,-0.032,0.032)*rm*viewScale
  const latOmega=9,latZeta=0.8
  camState.latVel+=(latOmega*latOmega*(latTarget-camState.lat)-2*latZeta*latOmega*camState.latVel)*dt
  camState.lat+=camState.latVel*dt
- camState.lat=clamp(camState.lat,-0.07,0.07)
- const rollTarget=clamp(ay*0.0015+clamp(slip/65,-1,1)*0.012,-0.03,0.03)*rm*viewScale
+ camState.lat=clamp(camState.lat,-0.045,0.045)
+ const rollTarget=clamp(ay*0.0007+clamp(slip/65,-1,1)*0.006,-0.015,0.015)*rm*viewScale
  const rollOmega=10.5,rollZeta=0.85
  camState.rollVel+=(rollOmega*rollOmega*(rollTarget-camState.roll)-2*rollZeta*rollOmega*camState.rollVel)*dt
  camState.roll+=camState.rollVel*dt
- camState.roll=clamp(camState.roll,-0.045,0.045)
+ camState.roll=clamp(camState.roll,-0.025,0.025)
  // Dynamic FOV supplement (degrees), smoothed so it never snaps.
- const fovTarget=rm*viewScale*(clamp((speed-30)*0.035,-1.2,3.4)+clamp(ax*0.09,-1.4,1.4))
+ const fovTarget=rm*viewScale*(clamp((speed-30)*0.016,-0.6,1.6)+clamp(ax*0.045,-0.7,0.7))
  camState.fov=approach(camState.fov,fovTarget,dt,0.32)
- camState.fov=clamp(camState.fov,-2.6,4.4)
+ camState.fov=clamp(camState.fov,-1.3,2.2)
 
  camOut.shakeX=finite(shakeX);camOut.shakeY=finite(shakeY);camOut.shakeZ=finite(shakeZ)
  camOut.shakeRoll=finite(camState.roll+shakeRoll);camOut.latOffset=finite(camState.lat)

@@ -732,7 +732,7 @@ function runScenario(runner, track, seg, scenario) {
   const entry = Math.min(42, (track.advisory[track.idx(seg.d0 + 8)] || 40) * 1.02)
   runner.reset({ d: seg.d0, x: 0, speed: entry })
   const entrySpeed = runner.speed
-  let time = 0, wallTime = 0, maxYaw = 0, maxSlip = 0, maxAbsX = 0, lastSeq = 0, maxImpact = 0
+  let time = 0, wallTime = 0, maxYaw = 0, maxSlip = 0, maxAbsX = 0, lastSeq = 0, maxImpact = 0, dSide = -1, dFlipAt = 0, dImpacts = 0
   for (let i = 0; i < 240 * 20; i++) {
     const d = runner.d
     if (d >= seg.d1 || d < seg.d0 - 8) break
@@ -758,13 +758,22 @@ function runScenario(runner, track, seg, scenario) {
       else gas = 0.6
       if (Math.abs(k) > 0.012) { gas = 1; brake = 0 }
     } else {
-      targetX = (Math.floor(time / 0.45) % 2 === 0) ? 1.5 : -1.5
+      targetX = dSide * 1.65
       gas = 1
     }
     const look = clamp(8 + runner.speed * 0.2, 8, 20)
     const steer = purePursuit(runner, track, targetX, look)
     const tel = runner.step(STEP, { steer, gas, brake })
     time += STEP
+    const curImpacts = runner.kind === 'v1' ? (finite(tel.lapWallImpacts) ? tel.lapWallImpacts : 0) : base.stats.impacts
+    if (curImpacts > dImpacts) {
+      dImpacts = curImpacts
+      dSide = -dSide
+      dFlipAt = time
+    } else if (time - dFlipAt >= 1.1) {
+      dSide = -dSide
+      dFlipAt = time
+    }
     if (tel.wallContactActive) wallTime += STEP
     maxYaw = Math.max(maxYaw, Math.abs(finite(tel.yawRate) ? tel.yawRate : runner.yaw))
     maxSlip = Math.max(maxSlip, Math.abs(finite(tel.bodySlipAngleDeg) ? tel.bodySlipAngleDeg : 0))
@@ -1287,6 +1296,68 @@ function runV1Suite() {
     assert(off.maxRear > 1.5, `TC off should spin rear wheels: ${off.maxRear}`)
     assert(off.maxRear > on.maxRear * 3, 'TC effect too small')
     return `rear slip TC on ${f2(on.maxRear)} vs off ${f2(off.maxRear)} (wet=1.0)`
+  })
+  check('high-speed keyboard tap stability (150 ms full steer @ 180 km/h)', () => {
+    const r = makeV1Runner(31)
+    r.reset({ d: 400, x: 0, speed: 50 })
+    let maxSteerDeg = 0, wallHit = false, maxLatG = 0
+    for (let i = 0; i < 240; i++) {
+      const tel = r.step(STEP, { steer: i < 36 ? 1 : 0, gas: 1, absEnabled: true, tcEnabled: true })
+      maxSteerDeg = Math.max(maxSteerDeg, Math.abs(tel.steerRad) * 180 / Math.PI)
+      maxLatG = Math.max(maxLatG, Math.abs(tel.ay) / 9.81)
+      if (tel.wallContactActive) wallHit = true
+    }
+    assert(maxSteerDeg < 5.0, `high-speed steer too sensitive: ${f2(maxSteerDeg)}°`)
+    assert(!wallHit, '150 ms keyboard tap at 180 km/h slammed into barrier')
+    return `maxSteer ${f2(maxSteerDeg)}°, maxLat ${f2(maxLatG)} g, endX ${f2(r.x * T.lane(r.d))} m, wallHit ${wallHit}`
+  })
+  check('medium-speed hold-and-release cornering linearity (100 km/h)', () => {
+    const r = makeV1Runner(31)
+    r.reset({ d: 400, x: 0, speed: 27.8 })
+    let ayHold = 0, maxAyAfter = 0, maxFrontAng = 0
+    for (let i = 0; i < 200; i++) {
+      const tel = r.step(STEP, { steer: i < 120 ? 1 : 0, gas: 1, absEnabled: true, tcEnabled: true })
+      maxFrontAng = Math.max(maxFrontAng, Math.abs(tel.frontSlipAngleDeg))
+      if (i === 119) ayHold = Math.abs(tel.ay) / 9.81
+      if (i >= 120) maxAyAfter = Math.max(maxAyAfter, Math.abs(tel.ay) / 9.81)
+    }
+    const ayJump = maxAyAfter - ayHold
+    assert(maxFrontAng < 14, `front slip angle washed out: ${f1(maxFrontAng)}°`)
+    assert(ayJump <= 0.15, `cornering snapped on key release: ay ${f2(ayHold)}g -> ${f2(maxAyAfter)}g (+${f2(ayJump)}g)`)
+    return `maxFrontAng ${f1(maxFrontAng)}°, ayHold ${f2(ayHold)} g -> maxAfter ${f2(maxAyAfter)} g (Δ+${f2(ayJump)} g)`
+  })
+  check('full-throttle handbrake clutch-kick & sustained keyboard drift (TC on)', () => {
+    const openTrack = Object.assign(Object.create(T), { half: () => 500, lane: () => 500 })
+    const c = v1Car(31)
+    const p = P.createState(c.cp, 22.2)
+    const q = { d: 400, x: 0, heading: openTrack.angle(400) }
+    let minHbRpm = Infinity, rearLocked = false, peakBeta = 0, driftSec = 0, maxYaw = 0, steerCmd = 0
+    for (let i = 0; i < 600; i++) {
+      const sec = i * STEP
+      const beta = Math.atan2(p.w, Math.abs(p.u) + 0.01) * 180 / Math.PI
+      const hb = sec < 0.22 ? 1 : 0
+      if (i % 14 === 0) {
+        if (sec < 0.25) steerCmd = 1
+        else if (sec < 1.7) steerCmd = (beta < -22 || p.r > 1.2) ? -1 : (beta > -14 && p.r < 0.8) ? 1 : 0
+        else steerCmd = (beta < -3 || p.r > 0.25) ? -1 : (beta > 3 || p.r < -0.25) ? 1 : 0
+      }
+      P.stepVehicle(p, c.cp, openTrack, q, { steer: steerCmd, gas: 1, handbrake: hb, absEnabled: true, tcEnabled: true }, { wet: 0 }, STEP, cfg)
+      const tel = P.getTelemetry(p)
+      const b = Math.abs(tel.bodySlipAngleDeg)
+      if (hb) {
+        minHbRpm = Math.min(minHbRpm, tel.rpm)
+        if (tel.wheels.some(w => !w.front && w.locked)) rearLocked = true
+      }
+      peakBeta = Math.max(peakBeta, b)
+      maxYaw = Math.max(maxYaw, Math.abs(tel.yawRate))
+      if (b >= 10 && b <= 38) driftSec += STEP
+    }
+    const endBeta = Math.abs(P.getTelemetry(p).bodySlipAngleDeg)
+    assert(minHbRpm > 4500, `engine bogged down under handbrake: min RPM ${f0(minHbRpm)}`)
+    assert(rearLocked, 'rear wheels did not lock under full-throttle handbrake clutch-kick')
+    assert(driftSec >= 0.8, `sustained drift too short: ${f2(driftSec)} s`)
+    assert(peakBeta < 42 && maxYaw < 2.6, `drift spun out: peakBeta ${f1(peakBeta)}°, maxYaw ${f2(maxYaw)}`)
+    return `HB minRPM ${f0(minHbRpm)}, peak β ${f1(peakBeta)}°, drift ${f2(driftSec)} s, maxYaw ${f2(maxYaw)} rad/s, exit β ${f1(endBeta)}°`
   })
 
   group('V1: continuous wetness gradient')

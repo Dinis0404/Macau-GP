@@ -2,8 +2,9 @@
 const $=s=>document.querySelector(s),c=$('canvas').getContext('2d'),keys=new Set(),menu=$('#menu'),go=$('#go'),guiaTrack=window.GuiaTrackData.createTrack(),L=guiaTrack.L;
 let state='ready',t,d,x,v,e,hit,bots,rank,best=0,audio,music=true,boosting;
 
-let heading=0,rack=0,wheelAngle=0,camHeading=0,bendCam=0,bank=0,zoom=0;
-function reset(){t=d=x=v=hit=0;e=100;rank=18;boosting=false;bots=[]}
+let heading=0,rack=0,wheelAngle=0,camHeading=0,bendCam=0,bank=0,zoom=0,hudToast='',hudToastUntil=0;
+function showHudToast(msg,dur=1.8){hudToast=msg;hudToastUntil=performance.now()+dur*1000}
+function reset(){t=d=x=v=hit=0;e=100;rank=18;boosting=false;bots=[];hudToast='';hudToastUntil=0}
 reset()
 /* Guia Rush — original 138 BPM score, 32 bars */
 let scoreOn=true,ac,bus,hiss,beat=0,due=0,timer,fadeTimer
@@ -100,7 +101,11 @@ $('#bgm').onclick=()=>{
  try{localStorage.guiaMusic=scoreOn?'on':'off'}catch{}
  syncScore()
 }
-window.addEventListener('keydown',a=>{if(a.code==='KeyM'&&!a.repeat)$('#bgm').click()})
+window.addEventListener('keydown',a=>{
+ if(a.repeat||a.ctrlKey||a.metaKey||a.altKey)return
+ if(a.code==='KeyM')$('#bgm').click()
+ else if(a.code==='KeyO'&&!inGarage)$('#sound').click()
+})
 
 
 function start(){
@@ -110,10 +115,10 @@ function start(){
   reset();gridRace();clearTrails();resetClock()
   spawnVehicle();v=0;recovery=0;resetStartingGrid()
  }
- state='race';menu.hidden=true;$('#pause').textContent='暫停 P';enableMotor();syncScore(fresh)
+ state='race';menu.hidden=true;$('#pause').textContent='暫停 Esc';enableMotor();syncScore(fresh)
 }
-function show(title,desc,btn){if(state==="pause")$("#record").textContent=choice.spec.make+" #"+choice.number+"　·　第 "+(lapIndex+1)+" / "+lapTotal+" 圈";$("#options").hidden=state==="pause";syncScore();keys.clear();document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));$('#title').textContent=title;$('#desc').textContent=state==='pause'?(touchDriver?'按住煞車倒車　·　油門轉前進':'W／↑ 前進　S／↓ 煞車及倒車　F 駕駛席　C 鏡頭　R 重置 +3 秒'):desc;go.textContent=btn;menu.hidden=false}
-function pause(){if(state==='pause')start();else if(state==='race'){state='pause';show('比賽暫停','按 P 或下方按鈕繼續','繼續比賽');$('#pause').textContent='繼續 P'}}
+function show(title,desc,btn){if(state==="pause")$("#record").textContent=choice.spec.make+" #"+choice.number+"　·　第 "+(lapIndex+1)+" / "+lapTotal+" 圈";$("#options").hidden=state==="pause";syncScore();keys.clear();document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));$('#title').textContent=title;$('#desc').textContent=state==='pause'?(touchDriver?'按住煞車倒車　·　油門轉前進':'W／↑ 油門　S／↓ 煞車倒車　Space／J／Shift 漂移　T 切換 TC　Tab／1–4 視角　Esc 繼續　R 重置 +3 秒'):desc;go.textContent=btn;menu.hidden=false}
+function pause(){if(state==='pause')start();else if(state==='race'){state='pause';show('比賽暫停','按 Esc / P 或下方按鈕繼續','繼續比賽');$('#pause').textContent='繼續 Esc'}}
 go.onclick=start;$('#pause').onclick=pause;window.onblur=()=>{if(state==='race')pause()}
 // Guia engine audio v1
 const motorLibrary={
@@ -819,7 +824,7 @@ function engineSources(){
 queueMicrotask(engineSources)
 // End Guia engine audio
 const key=k=>({KeyA:'ArrowLeft',KeyD:'ArrowRight',KeyW:'ArrowUp',KeyS:'ArrowDown'})[k]||k
-window.onkeydown=a=>{let k=key(a.code);if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','ShiftLeft','Space','KeyP','Enter'].includes(k))return;a.preventDefault();if(a.repeat)return;if(k==='KeyP')pause();if(k==='Enter'&&state!=='race')start();if(state==='race')keys.add(k)}
+window.onkeydown=a=>{if(inGarage)return;let k=key(a.code);if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','ShiftLeft','ShiftRight','Space','KeyJ','KeyP','Enter'].includes(k))return;a.preventDefault();if(a.repeat)return;if(k==='KeyP')pause();if(k==='Enter'&&state!=='race')start();if(state==='race')keys.add(k)}
 window.onkeyup=a=>{keys.delete(key(a.code))}
 window.addEventListener('blur',()=>keys.clear())
 document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=a=>{if(state!=="race")return;b.setPointerCapture(a.pointerId);keys.add(b.dataset.k);b.classList.add('on')};b.onlostpointercapture=()=>{keys.delete(b.dataset.k);b.classList.remove('on')}})
@@ -976,7 +981,7 @@ function moveCar(h){
  const p=phys
  const steer=held('ArrowRight')-held('ArrowLeft')||analog?.steer||0
  const go=held('ArrowUp')||analog?.gas||0,shared=held('ArrowDown')
- const back=held('KeyQ')||analog?.back
+ const back=analog?.back
  let askReverse=back,brake=shared||analog?.brake||0
  // Brake through the complete stop. A pedal press at rest engages reverse immediately.
  // A driver coming to a stop has a short release window before the gear engages.
@@ -989,7 +994,7 @@ function moveCar(h){
  }else p.shiftHold=0
  const pose={d,x,heading},seq=p.impactSeq
  GuiaPhysics.stepVehicle(p,carParams,guiaTrack,pose,{steer,gas:go,brake,back:askReverse,
-  handbrake:held('Space')||held('ShiftLeft')||analog?.handbrake,absEnabled,tcEnabled},guiaWeather,h)
+  handbrake:held('Space')||held('ShiftLeft')||held('ShiftRight')||held('KeyJ')||analog?.handbrake,absEnabled,tcEnabled},guiaWeather,h)
  d=pose.d;x=pose.x;heading=pose.heading
  if(seq!==p.impactSeq){
   const i=p.lastImpact,B=GuiaPhysicsConfig.wall
@@ -1002,7 +1007,9 @@ function moveCar(h){
   }
  }
  rack=p.rack;wheelAngle=p.steer;boosting=p.boost;e=p.energy
- camHeading=diff(heading+clamp(diff(camHeading-heading)*Math.exp(-h/.074),-.19,.19))
+ const driftBlend=p.u>4?clamp((p.u-4)/8,0,1)*.52:0
+ const travelHeading=diff(heading+clamp(Math.atan2(p.w,Math.max(4,p.u)),-.52,.52)*driftBlend)
+ camHeading=diff(travelHeading+clamp(diff(camHeading-travelHeading)*Math.exp(-h/.095),-.34,.34))
  const hair=clamp((32-Math.abs(d-4692))/19,0,1)
  const turn=Math.max(hair,clamp((Math.abs(diff(angle(d+10)-angle(d-8)))/18-.014)*17,0,1))
  bendCam=approach(bendCam,turn,h,.16)
@@ -1463,10 +1470,10 @@ function setGuiaWeather(id){
  rim.intensity=preset.rim
  scene.fog.color.set(preset.haze);scene.fog.density=preset.fog
  const button=$('#weather')
- button.textContent=preset.name+' B'
+ button.textContent=preset.name+' [ ]'
  button.setAttribute('aria-label',preset.full+'，切換天氣')
  button.setAttribute('aria-pressed',String(afterRain))
- button.title=preset.full+' · B 切換天氣，Shift+B 返回上一種'
+ button.title=preset.full+' · [ / ] 切換天氣'
  // Rebuild the garage reflection even while stationary.
  circuitTextureRevision++;dirty=true;sun.shadow.needsUpdate=true
 }
@@ -1476,8 +1483,13 @@ function weatherChange(step=1){
 }
 $('#weather').onclick=()=>weatherChange()
 addEventListener('keydown',e=>{
- if(e.code==='KeyB'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
-  if(state==='race'&&e.shiftKey&&(held('ShiftLeft')||held('Space')||phys.handbrake||analog?.handbrake))return
+ if(e.repeat||e.metaKey||e.ctrlKey||e.altKey)return
+ if(e.code==='BracketLeft'||e.code==='BracketRight'){
+  if(inGarage&&pitPanel.open)return
+  e.preventDefault()
+  weatherChange(e.code==='BracketRight'?1:-1)
+  if(!inGarage&&state!=='ready')showHudToast('天氣 · '+guiaWeather.name)
+ }else if(e.code==='KeyB'&&inGarage&&!pitPanel.open){
   weatherChange(e.shiftKey?-1:1)
  }
 })
@@ -9491,7 +9503,7 @@ return MeshoptDecoder
 // and focal length are applied to both passes. +X right, +Y up, -Z ahead.
 // Local cockpit coordinates in metres. All cameras share the same damped head pose.
 window.addEventListener('keydown',ev=>{
- if(ev.code==='KeyJ'&&!ev.repeat&&!ev.altKey&&!ev.ctrlKey&&!ev.metaKey&&!inGarage&&state==='race'&&view===3){
+ if(ev.code==='KeyU'&&!ev.repeat&&!ev.altKey&&!ev.ctrlKey&&!ev.metaKey&&!inGarage&&state==='race'&&view===3){
   ev.preventDefault();driverCell?.windscreen.wipe()
  }
 })
@@ -10234,7 +10246,7 @@ const viewNames=['跟車','車頭','高空','駕駛席']
 const seatChoice=$('#seatView')
 function setRaceView(i,remember=true){
  trackShot=false;view=i;priorView=i;syncFrame()
- $('#view').textContent=viewNames[i]+' C'
+ $('#view').textContent=viewNames[i]+' Tab'
  seatChoice.querySelector('span').textContent=viewNames[i]
  seatChoice.setAttribute('aria-label','起步視角，'+viewNames[i])
  if(remember)try{localStorage.setItem('guia73_view',String(i))}catch{}
@@ -10257,7 +10269,7 @@ function rollCar(m,delta,phase,player,tilt,roll,sink){
  }
 }
 function swap(){nextCamera()}
-$('#view').onclick=swap;window.addEventListener('keydown',a=>{if(a.code==='KeyC'&&!a.repeat)swap()})
+$('#view').onclick=swap
 // FIA GT World Cup final classification, 22 November 2026, best completed lap.
 // Cars without a published lap retain an empty reference.
 const guiaBenchmark={31:137.289,63:137.627,911:140.655,992:137.488,5:140.069,711:140.402,76:140.390,7:140.532,24:140.418,96:140.414,618:140.247,89:140.611,32:137.577,83:140.700,77:139.446}
@@ -10443,23 +10455,25 @@ function drawRaceHud(){
  box(161,72.5,37*clamp(p.gas,0,1),3,mint);box(161,79.5,37*clamp(p.brake,0,1),3,red)
  text(Math.round(p.rpm)+' RPM',272,79,12.7,white,'right',700,0,.79)
  c.restore()
- let note=''
+ let note='',noteCol=red
  const reverse=cos(heading-angle(d))<-.3||p.u<-1.2
- if(recovery>0)note='已重置  +3 秒'
+ const betaDeg=Math.abs(Math.atan2(p.w,Math.abs(p.u)+.01)*180/Math.PI)
+ if(performance.now()<hudToastUntil&&hudToast){note=hudToast;noteCol=mint}
+ else if(recovery>0)note='已重置  +3 秒'
  else if(p.reverse)note=touchDriver?'倒車　油門轉前進':'倒車　按 W 或 ↑ 轉前進'
- else if(held('KeyQ')||analog?.back)note='煞停後倒車'
+ else if(analog?.back)note='煞停後倒車'
  else if(reverse)note='逆向　按 R 重置'
- else if(v<.75)note=touchDriver?'按油門起步　按住煞車倒車':'W 起步　S 煞車／倒車'
+ else if(v<.75)note=touchDriver?'按油門起步　按住煞車倒車':'W／↑ 油門　S／↓ 煞車　Space／J 漂移'
  else if(wall)note='擦牆'
  else if(hit)note='碰撞'
  else if(!p.handbrake&&v>3&&p.brake>.25&&p.wheels.some(w=>w.slip<-.5))note='鎖輪　放鬆煞車'
- else if(v>4&&p.gas>.3&&p.wheels.some(w=>!w.front&&w.slip>.25))note='後輪打滑　收油'
- else if(v>7&&Math.abs(p.w/v)>.16&&Math.abs(p.r)>.24)note='甩尾'
+ else if(v>7&&betaDeg>=8&&Math.abs(p.r)>.2){note='漂移 '+Math.round(betaDeg)+'°';noteCol=betaDeg>26?'#ffd06c':mint}
+ else if(v>4&&p.gas>.3&&p.wheels.some(w=>!w.front&&w.slip>.25)){note='後輪打滑　收油';noteCol='#ffd06c'}
  else if(v>7&&p.wheels.some(w=>w.front&&Math.abs(w.angle)>.17))note='推頭　減少軚角'
- if(note&&state==='race'&&!startLights&&t>1.35){
+ if(note&&state==='race'&&!startLights&&(t>1.35||performance.now()<hudToastUntil)){
    c.save();if(hand)c.translate(0,61)
    const w=Math.max(85,note.length*16+25)
-   box(640-w/2,30,w,31,'#181920ce');box(640-w/2,30,3,31,red)
+   box(640-w/2,30,w,31,'#181920ce');box(640-w/2,30,3,31,noteCol)
    text(note,640,46,15.5,white,'center',700,0,1);c.restore()
  }
  c.restore()
@@ -10569,7 +10583,7 @@ function samplePad(){
  for(const pad of pads){
   if(pad?.mapping!=='standard'||pad.buttons.length<8)continue
   let axis=pad.axes[0]||0,r=clamp((Math.abs(axis)-.085)/.915,0,1)
-  analog={steer:Math.sign(axis)*(.48*r+.52*r*r),gas:pad.buttons[7].value,brake:pad.buttons[6].value,handbrake:pad.buttons[0].pressed,back:pad.buttons[1].pressed}
+  analog={steer:Math.sign(axis)*(.48*r+.52*r*r),gas:pad.buttons[7].value,brake:pad.buttons[6].value,handbrake:pad.buttons[0].pressed||!!pad.buttons[5]?.pressed,back:pad.buttons[1].pressed}
   break
  }
 }
@@ -10625,21 +10639,31 @@ function syncFrame(){
  c.canvas.hidden=clean
 }
 window.addEventListener('keydown',e=>{
- if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return
- if(e.code==='KeyH'&&state==='race'){if(trackShot)setRaceView(priorView,false)
- else{cleanFrame=!cleanFrame;syncFrame()}}
- if(e.code==='KeyV'&&state==='race'){
+ if(inGarage||e.repeat||e.ctrlKey||e.metaKey||e.altKey)return
+ const k=e.code
+ if(k==='Escape'){
+  if(cleanFrame||trackShot){e.preventDefault();if(trackShot)setRaceView(priorView,false);cleanFrame=false;syncFrame()}
+  else if(state==='race'||state==='pause'){e.preventDefault();pause()}
+ }else if(k==='KeyH'&&state==='race'){
+  if(trackShot)setRaceView(priorView,false)
+  else{cleanFrame=!cleanFrame;syncFrame()}
+ }else if(k==='Tab'&&state==='race'){
+  e.preventDefault();nextCamera();showHudToast('視角 · '+viewNames[view])
+ }else if(['Digit1','Digit2','Digit3','Digit4'].includes(k)&&(state==='race'||state==='pause')){
+  e.preventDefault();setRaceView(Number(k.slice(5))-1);showHudToast('視角 · '+viewNames[view])
+ }else if(k==='Digit5'&&state==='race'){
+  e.preventDefault()
   if(!trackShot){
-   priorView=view;view=0;trackShot=true;cleanFrame=false;$('#view').textContent='追拍 V';syncFrame()
-  }else setRaceView(priorView,false)
+   priorView=view;view=0;trackShot=true;cleanFrame=false;$('#view').textContent='追拍 5';syncFrame()
+   showHudToast('視角 · 追拍')
+  }else{setRaceView(priorView,false);showHudToast('視角 · '+viewNames[view])}
+ }else if(k==='KeyT'&&(state==='race'||state==='pause')){
+  e.preventDefault();toggleTc();showHudToast(tcEnabled?'TC 開 · 循跡抓地':'TC 關 · 動力漂移')
+ }else if(k==='KeyY'&&(state==='race'||state==='pause')){
+  e.preventDefault();toggleAbs();showHudToast(absEnabled?'ABS 開':'ABS 關')
  }
- if(e.code==='Escape'&&(cleanFrame||trackShot)){if(trackShot)setRaceView(priorView,false);cleanFrame=false;syncFrame()}
 })
 // Keep the isolated studio for offline thumbnails and trailer renders.
-
-window.addEventListener('keydown',ev=>{
- if(ev.code==='KeyF'&&!ev.repeat&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){ev.preventDefault();setRaceView(view===3?0:3)}
-})
 let old=0
 try{old=+localStorage.getItem('guia73_view')}catch{}
 if(new URLSearchParams(location.search).get('view')==='driver')old=3
@@ -10834,7 +10858,7 @@ function toPits(){
  coach73.clear()
  if(trackShot)setRaceView(priorView,false)
  cleanFrame=trackShot=false;syncFrame()
- state='ready';inGarage=true;syncScore();keys.clear();$('#pause').textContent='暫停 P';$('#record').textContent=''
+ state='ready';inGarage=true;syncScore();keys.clear();$('#pause').textContent='暫停 Esc';$('#record').textContent=''
  menu.hidden=true;document.body.classList.add('inpits');$('#garage').hidden=false
  for(let q of fleet)scene.remove(q)
  gridSkyRevision=-1;shadowCar=null
@@ -10942,7 +10966,7 @@ function options(){
  $('#abs').setAttribute('aria-pressed',String(absEnabled))
  $('#tc').setAttribute('aria-pressed',String(tcEnabled))
  best=0;try{best=+readRecord(recordKey())||0}catch{}
- $('#record').textContent=best?'本模式最佳 '+timeStr(best):'R 重置車輛（加 3 秒）　·　F 駕駛席　·　C 切換視角'
+ $('#record').textContent=best?'本模式最佳 '+timeStr(best):'Space／J 漂移　·　Tab／1–4 視角　·　R 重置（+3 秒）'
  $('#bestLabel').hidden=!best
  $('#homeBest').textContent=best?lapStamp(best):'未有完賽紀錄'
  $('#launch span').textContent=solo?'開始計時':'開始比賽'
@@ -10966,7 +10990,7 @@ $('#launch').onclick=()=>start()
 $('#toGarage').onclick=toPits
 
 $('#resetCar').onclick=recover
-window.addEventListener('keydown',evt=>{if(evt.code==='KeyR'&&!evt.repeat)recover()})
+window.addEventListener('keydown',evt=>{if(!inGarage&&!evt.repeat&&!evt.ctrlKey&&!evt.metaKey&&!evt.altKey&&(evt.code==='KeyR'||evt.code==='Backspace')){evt.preventDefault();recover()}})
 
 // One selection drives the 3D model, livery, driver, race and collection.
 const shelf=$('#entryCards'),collection=$('#collection')
@@ -11145,7 +11169,7 @@ function syncPitTools(){
   btn.title=btn.getAttribute('aria-label')+(on?'已開啟':'已關閉')
  }
  $('#pitWeather span').textContent=guiaWeather.name
- $('#pitWeather').title=guiaWeather.full+' · 選擇天氣 (B)'
+ $('#pitWeather').title=guiaWeather.full+' · 選擇天氣 ([ / ])'
  const weatherBtn=$('#pitWeather')
  weatherBtn.dataset.skyId=guiaWeather.id
  weatherBtn.querySelector('.sun').innerHTML=guiaWeather.id==='cloud'?

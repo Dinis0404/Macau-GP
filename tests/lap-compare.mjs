@@ -378,7 +378,7 @@ function makeDriver(opts = {}) {
 }
 
 // Shared per-step pedal policy for fairness modes B / C / D.
-function fairnessPedals(mode, d, speed, time) {
+function fairnessPedals(mode, d, speed, time, dSide = 1) {
   if (mode === 'B') {
     const k = track.roadK[track.idx(d + 4)]
     return { targetX: Math.abs(k) > 0.002 ? -Math.sign(k) * 1.35 : 0, gas: 1, brake: 0 }
@@ -395,8 +395,8 @@ function fairnessPedals(mode, d, speed, time) {
     if (Math.abs(k) > 0.012) { gas = 1; brake = 0 }
     return { targetX: Math.abs(k) > 0.0025 ? -Math.sign(k) * 1.25 : 0, gas, brake }
   }
-  // D: repeated active wall hits — oscillate target from wall to wall at full throttle
-  return { targetX: (Math.floor(time / 0.45) % 2 === 0) ? 1.5 : -1.5, gas: 1, brake: 0 }
+  // D: repeated active wall hits — reactively flip side after each wall hit (1.1 s fallback)
+  return { targetX: dSide * 1.65, gas: 1, brake: 0 }
 }
 
 // ---------------------------------------------------------------------------
@@ -450,6 +450,7 @@ function runCorner(runner, corner, mode, opts = {}) {
   const wScale = weatherSpeedScale(runner.wet)
   const m = makeMetrics()
   const maxT = opts.maxT ?? 40
+  let dSide = -1, dFlipAt = 0, dImpacts = 0
   for (let i = 0; i < Math.round(maxT / STEP); i++) {
     const d = runner.d
     if (d >= corner.d1) { m.completed = true; break }
@@ -461,7 +462,7 @@ function runCorner(runner, corner, mode, opts = {}) {
       const sp = driver.pedals(runner, gain, wScale)
       gas = sp.gas; brake = sp.brake
     } else {
-      const fp = fairnessPedals(mode, d, runner.speed, m.time)
+      const fp = fairnessPedals(mode, d, runner.speed, m.time, dSide)
       targetX = fp.targetX; gas = fp.gas; brake = fp.brake
     }
     let snap = null, snapPose = null
@@ -472,6 +473,11 @@ function runCorner(runner, corner, mode, opts = {}) {
     const steer = driver.steerTo(runner, targetX, look)
     const tel = runner.step({ steer, gas, brake })
     observeStep(m, tel, runner.speed, STEP)
+    if (tel.lapWallImpacts > dImpacts) {
+      dImpacts = tel.lapWallImpacts; dSide = -dSide; dFlipAt = m.time
+    } else if (m.time - dFlipAt >= 1.1) {
+      dSide = -dSide; dFlipAt = m.time
+    }
     if (snap) replayCollisionEnergy(runner, snap, snapPose, m)
   }
   const end = runner.telemetry
@@ -497,6 +503,7 @@ function runLap(runner, mode, opts = {}) {
   m.minSpeed = Infinity
   let minAfterLaunch = Infinity
   const maxT = opts.maxT ?? 320
+  let dSide = -1, dFlipAt = 0, dImpacts = 0
   for (let i = 0; i < Math.round(maxT / STEP); i++) {
     const d = runner.d
     if (track.metresAt(d) >= 6120) { m.completed = true; break }
@@ -507,7 +514,7 @@ function runLap(runner, mode, opts = {}) {
       const sp = driver.pedals(runner, gain, wScale)
       gas = sp.gas; brake = sp.brake
     } else {
-      const fp = fairnessPedals(mode, d, runner.speed, m.time)
+      const fp = fairnessPedals(mode, d, runner.speed, m.time, dSide)
       targetX = fp.targetX; gas = fp.gas; brake = fp.brake
     }
     let snap = null, snapPose = null
@@ -518,6 +525,11 @@ function runLap(runner, mode, opts = {}) {
     const steer = driver.steerTo(runner, targetX, look)
     const tel = runner.step({ steer, gas, brake })
     observeStep(m, tel, m.time > 1 ? runner.speed : undefined, STEP)
+    if (tel.lapWallImpacts > dImpacts) {
+      dImpacts = tel.lapWallImpacts; dSide = -dSide; dFlipAt = m.time
+    } else if (m.time - dFlipAt >= 1.1) {
+      dSide = -dSide; dFlipAt = m.time
+    }
     if (m.time > 1 && runner.speed < minAfterLaunch) minAfterLaunch = runner.speed
     if (snap) replayCollisionEnergy(runner, snap, snapPose, m)
   }

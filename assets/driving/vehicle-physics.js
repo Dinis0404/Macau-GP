@@ -48,14 +48,16 @@ function shiftPower(p,h){
  }
  const omega=Math.max(0,(p.wheels[1].omega+p.wheels[3].omega)*.5),red=carSpec.redline
  p.shift=Math.max(0,p.shift-h);p.cut=Math.max(0,p.cut-h)
- if(!p.shift){
+ const clutch=p.handbrake>.5?1:0
+ if(!p.shift&&!clutch){
   let sync=Math.max(p.u,0)/R*gears[p.gear]*9.549/red
   if(p.gear<5&&sync>engine.upshift&&p.gas>.24){p.gear++;p.shift=.205;p.cut=.065}
   else if(p.gear>0&&sync<engine.downshift){p.gear--;p.shift=.17;p.cut=.038}
  }
  const ratio=gears[p.gear],shaft=omega*ratio*9.549
- const target=Math.max(1900+1800*p.gas,shaft)
- p.rpm=approach(p.rpm,Math.min(target,red*1.04),h,.047)
+ const target=clutch?Math.max(2200,red*(.32+.62*p.gas)):Math.max(1900+1800*p.gas,shaft)
+ p.rpm=approach(p.rpm,Math.min(target,red*1.04),h,clutch&&target<p.rpm?.18:.047)
+ if(clutch)return 0
  const rev=p.rpm/red,limit=clamp((1.025-shaft/red)*17,0,1)
  const curve=clamp(1.0-1.48*(rev-.64)**2,.49,1)
  const hi=clamp((p.u*3.6-205)/5,0,1)
@@ -86,7 +88,7 @@ function createState(car,speed=0){
  const contacts=Array.from({length:8},(_,vertexIndex)=>({active:false,vertexIndex,bodyX:0,bodyY:0,normalBodyX:0,normalBodyY:0,depth:0,vnPre:0,vt:0,lambdaN:0,lambdaT:0,scrub:0,mu:0,wallKind:null,isNew:false}))
  const lastImpact={seq:0,severity:0,speed:0,normalImpulse:0,tangentialImpulse:0,bodyX:0,bodyY:0,normalBodyX:0,normalBodyY:0,wallKind:null,slide:0}
  const telemetry={wheels:Array.from({length:4},()=>({})),brakePressure:four(),suspensionCompression:four(),suspensionDamping:four()}
- return Object.assign(p,{telemetry,contacts,lastImpact,stepCount:0,dt:car.config.STEP,handbrake:0,handPressure:0,driveTorque:0,lsdTorque:0,absEnabled:true,tcEnabled:true,
+ return Object.assign(p,{telemetry,contacts,lastImpact,stepCount:0,dt:car.config.STEP,handbrake:0,handPressure:0,handGrace:0,driveTorque:0,lsdTorque:0,absEnabled:true,tcEnabled:true,
   pitch:0,heave:0,rollAngle:0,pitchRate:0,heaveRate:0,suspZ:four(),suspVz:four(),zRoad:four(),
   wallContactActive:false,wallSide:0,wallMaterial:null,wallNormalImpulse:0,wallTangentialImpulse:0,wallImpactSpeed:0,wallSlideSpeed:0,wallContactDuration:0,wallSeverity:0,contactCount:0,impactSeq:0,scrapeIntensity:0,safetyClampCount:0,
   kerbIntensity:0,wetness:0,rain:0,d:0,x:0,lane:0,half:0,lapWallImpacts:0,lapSevereImpacts:0,lapWallRideSeconds:0,lapClean:true,currentVehicleState:'GRIP',stateTime:0,candidate:'GRIP',hold:0,previousImpactSpeed:0})
@@ -147,8 +149,10 @@ function contact(w,p,h,drive,grip,c){
  w.absActive=w.pressure<.999
  if(w.absActive)p.abs=.09
  const brake=request*w.pressure+hand*B.handTorque
+ const driftSlide=p.handGrace>0
  const regulating=p.tcEnabled&&!hand&&!w.front&&drive*(p.reverse?-1:1)>0
- const target=clamp(1-6*(slip0*Math.sign(drive)-tc.target),0,1)
+ const tcTarget=driftSlide?tc.target+tc.driftBonus:Math.max(tc.minTarget,tc.target-tc.latDrop*Math.min(1.5,Math.abs(lat)))
+ const target=clamp(1-6*(slip0*Math.sign(drive)-tcTarget),0,1)
  w.tcScale=regulating?approach(w.tcScale,target,h,target<w.tcScale?tc.response:tc.recovery):1
  w.tcActive=w.tcScale<.99
  if(w.tcActive)p.tc=.09
@@ -181,10 +185,15 @@ function integrate(p,h,input,gas,brake,grade,camber,vertical,t,d,side,a,b,c){
  const {M,G,axle,IZ,carSpec}=p.car,S=c.steering
  const speed=Math.hypot(p.u,p.w)
  p.abs=p.absEnabled?Math.max(0,p.abs-h):0;p.tc=p.tcEnabled&&!p.handbrake?Math.max(0,p.tc-h):0
- p.rack=approach(p.rack,input,h,p.rack*input<0?S.reverseTau:input?S.inputTau:S.returnTau)
+ const beta=p.u>2?Math.atan2(p.w-p.car.REAR*p.r,Math.max(Math.abs(p.u),2)):0
+ const counter=p.rack*beta>0
+ const inputTau=S.inputTau*(1+S.highSpeedTau*clamp((speed-18)/45,0,1))
+ p.rack=approach(p.rack,input,h,p.rack*input<0?S.reverseTau:input?inputTau:S.returnTau)
  if(!input&&Math.abs(p.rack)<.001)p.rack=0
- const lock=Math.min(S.max,S.base+S.range/(1+(speed/S.knee)**2))
- p.steer=lock*p.rack
+ const baseLock=Math.min(S.max,S.base+S.range/(1+(speed/S.knee)**2))
+ const lock=counter?Math.min(S.max,baseLock+Math.abs(beta)*S.counterGain):baseLock
+ const sat=S.casterGain>0&&p.u>3&&input*beta>=0?clamp(beta*S.casterGain*clamp((Math.abs(beta)-.05)/.10,0,1)*(1-Math.abs(p.rack)*.55),-.38,.38):0
+ p.steer=clamp(lock*p.rack+sat,-S.max,S.max)
  p.gas=approach(p.gas,gas,h,gas>p.gas?c.engine.openTau:c.engine.closeTau)
  p.brake=approach(p.brake,brake,h,brake?c.brake.applyTime:c.brake.releaseTime)
  if(p.brake<.0001&&!brake)p.brake=0
@@ -289,9 +298,9 @@ function solveWallContact(p,car,t,q,h=car.config.STEP,c=car.config){
  if(p.wallSeverity>=2&&p.wallNormalImpulse>0){
   // Distributed crush resists yaw and shears along the barrier. Bound
   // plastic loss by the normal impulse and never reverse the slide.
-  const crush=p.wallNormalImpulse/M*(1-B.moderate/speed)
+  const crush=p.wallNormalImpulse/M*(1-B.threshold/speed)
   const nx=peak.normalBodyX,ny=peak.normalBodyY,vt=-ny*p.u+nx*p.w
-  const loss=vt*Math.tanh(B.crushDrag*crush/Math.max(1,Math.abs(vt)))
+  const loss=vt*Math.tanh(B.crushDrag*crush/B.moderate)
   p.u+=ny*loss;p.w-=nx*loss
   p.r/=1+B.yawDamping*crush/B.moderate
   p.impactCut=Math.max(p.impactCut,B.cutSeconds[p.wallSeverity])
@@ -366,7 +375,9 @@ function stepVehicle(p,car,t,q,input={},env={},h=car.config.STEP,c=car.config){
  p.absEnabled=input.absEnabled??env.absEnabled??p.absEnabled
  p.tcEnabled=input.tcEnabled??env.tcEnabled??p.tcEnabled
  p.handbrake=clamp(input.handbrake||0,0,1)
- p.handPressure=Math.max(p.handbrake,p.handPressure*Math.exp(-h/c.brake.handRelease))
+ const slipNow=p.u>3?Math.abs(Math.atan2(p.w,Math.abs(p.u))):0
+ p.handGrace=p.handbrake>0?c.tc.handGrace:(p.handGrace>0&&slipNow>.14&&p.gas>.25?Math.min(c.tc.handGrace,p.handGrace):Math.max(0,p.handGrace-h))
+ p.handPressure=approach(p.handPressure,p.handbrake,h,p.handbrake>p.handPressure?c.brake.handApply:c.brake.handRelease)
  if(p.handPressure<.001)p.handPressure=0
  const [gas,brake]=selectDrive(p,h,clamp(input.gas??input.throttle??input.forward??0,0,1),clamp(input.brake||0,0,1),input.back??input.reverse)
  integrate(p,h,clamp(input.steer??input.steering??0,-1,1),gas,brake,plane.slope*a,-plane.slope*b,plane.normalK*along*along,t,d,side,a,b,c)

@@ -538,7 +538,7 @@ body.touchDriver:not(.inpits) header button{padding:1.15vh .93vw;font-size:clamp
 }
 </style>
 
-<main inert><header><span><em>GT3</em> / MACAU</span><small>澳門東望洋 • 6.12 KM</small><button id="view">跟車 C</button><button id="weather" title="B 切換天氣，Shift+B 返回上一種" aria-pressed="false">乾地 B</button><button id="bgm" title="Guia Rush (M)"></button><button id="sound">音效 關</button><button id="resetCar" title="車輛重置，加 3 秒">重置 R</button><button id="pause">暫停 P</button></header>
+<main inert><header><span><em>GT3</em> / MACAU</span><small>澳門東望洋 • 6.12 KM</small><button id="view">跟車 Tab</button><button id="weather" title="[ / ] 切換天氣" aria-pressed="false">乾地 [ ]</button><button id="bgm" title="Guia Rush (M)"></button><button id="sound" title="引擎音效 (O)">音效 關</button><button id="resetCar" title="車輛重置（R 或 Backspace），加 3 秒">重置 R</button><button id="pause">暫停 Esc</button></header>
 <section><canvas width="1120" height="630"></canvas><div id="garage">
  <div class="mast">
   <div class="wordmark" aria-label="Macau GT Cup 2026">
@@ -603,8 +603,8 @@ body.touchDriver:not(.inpits) header button{padding:1.15vh .93vw;font-size:clamp
    </div>
   </div>
   <div id="garageActions">
-   <button id="pitWeather" title="選擇天氣 (B)" aria-haspopup="dialog"><svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg><svg class="rain" viewBox="0 0 24 24"><path d="M6 15a4 4 0 0 1-1-8 7 7 0 0 1 13 1 4 4 0 0 1 0 8M8 17l-1 3m5-4-1 3m5-1-1 3"/></svg><span></span></button>
-   <button id="seatView" title="選擇起步視角 (C)" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></svg><span></span></button>
+   <button id="pitWeather" title="選擇天氣 ([ / ])" aria-haspopup="dialog"><svg class="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></svg><svg class="rain" viewBox="0 0 24 24"><path d="M6 15a4 4 0 0 1-1-8 7 7 0 0 1 13 1 4 4 0 0 1 0 8M8 17l-1 3m5-4-1 3m5-1-1 3"/></svg><span></span></button>
+   <button id="seatView" title="選擇起步視角 (1–4 / Tab)" aria-haspopup="dialog"><svg viewBox="0 0 24 24"><path d="M2 7h5l2-3h6l2 3h5v13H2z"/><circle cx="12" cy="13" r="4"/></svg><span></span></button>
    <button id="abs" title="防鎖死煞車">ABS<i></i></button>
    <button id="tc" title="循跡控制">TC<i></i></button>
   </div>
@@ -617,11 +617,14 @@ body.touchDriver:not(.inpits) header button{padding:1.15vh .93vw;font-size:clamp
   <div id="pitGuide" hidden>
    <h3>車庫</h3><p>左右拖動大圖可旋轉賽車，按旋轉圖示還原角度。點選車廠、車卡或車號切換塗裝。左右滑動車卡區或用滾輪翻頁。</p>
    <p>在車卡上用方向鍵選車，Page Up 和 Page Down 翻頁。按 X 放大或收起，Q 和 E 旋轉，Y 收藏。收藏只保存在此裝置。</p>
-   <p>ABS 減少煞車鎖輪，TC 抑制加速打滑，可獨立切換。空白鍵、左 Shift 或手柄 A 使用手煞。計時模式只會有你一架車。</p>
-   <h3>天氣</h3><p>在車庫按天氣圖示選擇天色。比賽中點按上方的天氣按鈕或按 B 切換，Shift + B 返回上一種。駕駛席的雨刷會按雨量自動調速，按 J 可掃一次。</p>
-   <h3>觸控駕駛</h3><p>左邊轉向，右邊踩油門或煞車。停定後按住煞車倒車，按油門轉回前進。按暫停可以返回車庫。</p>
+   <p>ABS 減少煞車鎖輪，TC 抑制加速打滑，可獨立切換；計時模式只會有你一架車。</p>
+   <h3>人體工學鍵位與漂移技巧</h3>
+   <p>推薦三種零衝突雙手姿勢：① 雙手分體 <b>A / D</b> 轉向 ＋ <b>Space</b> 手煞 ＋ <b>↑ / ↓</b> 油門煞車（最自然不易疲勞）；② 筆電雙手 <b>W A S D</b> ＋ 右手食指 <b>J</b> 漂移；③ 經典方向鍵 <b>↑ ↓ ← →</b> ＋ 左手 <b>Shift / Space</b> 漂移。</p>
+   <p>入彎按住轉向並點按 <b>Space / J / Shift</b> 觸發甩尾，隨即反打方向配合油門穩住漂移；賽中按 <b>T</b> 關閉 TC 可直接油門動力漂移。</p>
+   <h3>天氣</h3><p>在車庫按天氣圖示選擇天色。比賽中點按上方天氣按鈕或按 <b>[ / ]</b> 切換天氣；駕駛席的雨刷會按雨量自動調速，按 <b>U</b> 可掃一次。</p>
+   <h3>觸控駕駛</h3><p>左邊轉向，中間手煞，右邊踩油門或煞車。停定後按住煞車倒車，按油門轉回前進。按暫停可以返回車庫。</p>
    <h3>鍵盤操作</h3>
-   <dl><dt>← → ／ ↑ ↓</dt><dd>車庫切換車廠／車號</dd><dt>W A S D ／ 方向鍵</dt><dd>油門、轉向、煞車及倒車</dd><dt>C ／ F ／ V</dt><dd>切換視角／駕駛席／追拍</dd><dt>B ／ M</dt><dd>天氣／背景音樂</dd><dt>P ／ H</dt><dd>暫停／隱藏介面</dd><dt>R</dt><dd>重置車輛，加罰 3 秒</dd></dl>
+   <dl><dt>← → ／ ↑ ↓</dt><dd>車庫切換車廠／車號</dd><dt>W A S D ／ 方向鍵</dt><dd>油門、轉向、煞車及停定倒車</dd><dt>Space ／ J ／ Shift</dt><dd>手煞漂移（手柄 A / RB）</dd><dt>T ／ Y</dt><dd>賽中切換 TC ／ ABS</dd><dt>Tab ／ 1–5</dt><dd>切換視角／直選視角與追拍</dd><dt>[ ／ ]</dt><dd>切換賽道天氣</dd><dt>Esc ／ P</dt><dd>暫停／繼續比賽</dd><dt>R ／ Backspace</dt><dd>重置車輛，加罰 3 秒</dd><dt>H ／ M ／ O ／ U ／ F8</dt><dd>隱藏介面／音樂／引擎聲／雨刷／物理面板</dd></dl>
   </div>
   <div id="pitAbout" hidden>
    <h3>澳門 GT 盃 2026</h3>
@@ -638,7 +641,7 @@ body.touchDriver:not(.inpits) header button{padding:1.15vh .93vw;font-size:clamp
  <button data-k="ArrowDown" aria-label="煞車，停車後按住倒車" id="brakePedal"><svg viewBox="0 0 36 32" aria-hidden="true"><rect x="4" y="6" width="28" height="20" rx="4"/><path d="M11 12h14m-14 4h14m-14 4h14"/></svg><span>煞車／倒車</span></button>
  <button data-k="ArrowUp" aria-label="油門" id="drivePedal"><svg viewBox="0 0 36 32" aria-hidden="true"><rect x="10" y="2" width="16" height="28" rx="3"/><path d="M15 8v16m6-16v16"/></svg><span>油門</span></button>
 </footer>
-<center style="color:#a9b4d0;font-size:12px"><span class="keyGuide">WASD 或方向鍵駕駛　S／↓ 煞車，停低後按住倒車　W／↑ 前進　F 駕駛席　C 鏡頭　V 追拍　B 天氣　H 隱藏　P 暫停　R 重置 +3 秒　</span><span class="touchGuide">左邊轉向，右邊油門同煞車。停低後按住煞車就倒車。</span><br>地圖 © <a style="color:inherit" href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a> (ODbL) · <a style="color:inherit" href="https://github.com/asdfghj1237890/mini-macau" target="_blank">Mini Macau</a> · 自製非官方遊戲 · 高度、車身及場景為模擬 · <a style="color:inherit" href="https://polyhaven.com/" target="_blank" rel="noopener">Poly Haven CC0</a></center></main>
+<center style="color:#a9b4d0;font-size:12px"><span class="keyGuide">A/D+Space+↑/↓ 雙手分體（或 WASD+J ／ 方向鍵+Shift）　Space／J／Shift 手煞漂移　T／Y 賽中切換 TC／ABS　Tab／1–5 視角　[／] 天氣　Esc 暫停　R 重置 +3 秒　</span><span class="touchGuide">左邊轉向，右邊油門同煞車。停低後按住煞車就倒車。</span><br>地圖 © <a style="color:inherit" href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a> (ODbL) · <a style="color:inherit" href="https://github.com/asdfghj1237890/mini-macau" target="_blank">Mini Macau</a> · 自製非官方遊戲 · 高度、車身及場景為模擬 · <a style="color:inherit" href="https://polyhaven.com/" target="_blank" rel="noopener">Poly Haven CC0</a></center></main>
 <script>/*The MIT License
 
 Copyright © 2010-2023 three.js authors
@@ -756,7 +759,7 @@ body.touchDriver:not(.inpits) footer button{flex-shrink:1}
   const scripts=/* SRI:start */[
   {
     "src": "assets/driving/physics-config.js",
-    "integrity": "sha256-mCK73b7HR6BMLmA4QOmUx3ZOOv57a14QgkqrpYvENv4=",
+    "integrity": "sha256-hoF7LexYdkzZErIErM+Jh+oXwUBIsLe/Sy5BqchJuQg=",
     "optional": false
   },
   {
@@ -766,12 +769,12 @@ body.touchDriver:not(.inpits) footer button{flex-shrink:1}
   },
   {
     "src": "assets/driving/vehicle-physics.js",
-    "integrity": "sha256-oT5Tro6/Un2oKSd9N0aHssJPxiO23r2UDk7uHt+3OL8=",
+    "integrity": "sha256-91G4Mhp8wOT7CevpHjqRsDAlcv0PJ8+gSUrKEtbK4cI=",
     "optional": false
   },
   {
     "src": "assets/driving/driving-feedback.js",
-    "integrity": "sha256-YLC+1M3KifYd8fXmCc4U+GoI+4xTcwKbxkvClr5GXHI=",
+    "integrity": "sha256-LuPapkYP8RBmaWtMXb0M3be2FbWQQZWkhXL6G2pYhrU=",
     "optional": true
   },
   {
@@ -781,7 +784,7 @@ body.touchDriver:not(.inpits) footer button{flex-shrink:1}
   },
   {
     "src": "assets/guia-9aa265adc620.js",
-    "integrity": "sha256-El+bUkWXOalkmDgZP3Ao3Aa+EjQvvKO/5BIYAYnX9VY=",
+    "integrity": "sha256-KnFK6vpg5lMkFrmVMhMTOBzUvRNL3ecbsVuDGU0ynVA=",
     "optional": false
   }
 ]/* SRI:end */
