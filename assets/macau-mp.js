@@ -11,7 +11,14 @@
 'use strict'
 const CODE_CHARS='ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 const MQ_CDN='https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js'
-const MQ_URLS=['wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081']
+// Four independent public brokers; the session rotates down the list if the
+// current one refuses connections — mid-race too, without losing the room.
+const MQ_URLS=[
+ 'wss://broker.emqx.io:8084/mqtt',
+ 'wss://broker-cn.emqx.io:8084/mqtt',
+ 'wss://broker.hivemq.com:8884/mqtt',
+ 'wss://test.mosquitto.org:8081'
+]
 const T_PREFIX='macaugp26/'
 const HB_MS=4000,GUEST_TTL=15000,HOST_TTL=18000,ROSTER_MS=12000
 const MAX_PLAYERS=8,SEND_MS=66,RENDER_DELAY=130,EXTRAPOLATE=.32,TICKS_PER_M=L/6120
@@ -195,6 +202,7 @@ function mqOpen(room,urls){
   let settled=false
   const done=fn=>{if(!settled){settled=true;fn()}}
   client.on('connect',()=>{
+   room.reconnects=0
    client.subscribe(T_PREFIX+room.code+'/#')
    done(()=>ok(client))
    mqRoomRefresh(room) // re-arm the retained snapshot (covers broker restarts)
@@ -210,8 +218,18 @@ function mqOpen(room,urls){
    if(msg.to&&msg.to!==room.me)return
    if(room.host)hostOnMsg(msg);else guestOnMsg(msg)
   })
-  client.on('reconnect',()=>{if(mp.room===room&&!room.host)showStatus('訊號重連中…')})
-  client.on('offline',()=>{if(mp.room===room)showStatus('訊號服務暫斷，自動重連中…')})
+  client.on('reconnect',()=>{
+   if(mp.room!==room)return
+   if(!room.host)showStatus('訊號重連中…')
+   // A broker that keeps refusing us mid-session gets dropped for the next one.
+   room.reconnects=(room.reconnects||0)+1
+   if(room.reconnects>=4&&urls.length){
+    room.reconnects=0
+    try{client.end(true)}catch(e){}
+    mqOpen(room,urls).catch(()=>{})
+   }
+  })
+  client.on('offline',()=>{if(mp.room===room&&!room.host)showStatus('訊號服務暫斷，自動重連中…')})
   client.on('error',err=>done(()=>failover(err)))
   setTimeout(()=>done(()=>failover(Error('連接超時：'+url))),12000)
   function failover(err){
