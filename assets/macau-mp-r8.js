@@ -98,10 +98,10 @@ body.mpRoom #mpBar{display:flex}
 #mpSetCard{position:relative;width:min(430px,94%);background:#0d141f;border:1px solid #3c4a63;border-radius:12px;padding:18px 22px;box-shadow:0 16px 50px #000c}
 #mpSetCard h3{margin:0 0 6px;font:italic 900 22px Arial}
 #mpSetHint{min-height:16px;color:#71fce1;font-size:12px;margin-top:8px}
-body.mpRoom .setup{grid-template-columns:1fr 27%;grid-template-areas:"modes launch" "actions launch"}
-body.mpRoom .circuit{grid-area:auto;grid-column:1/3;grid-row:1/3;align-self:center;display:flex;align-items:center;flex-wrap:wrap;gap:12px 18px;padding:12px 22px;white-space:normal}
-body.mpRoom .circuit>*:not(#mpBar){display:none}
-body.mpRoom .modeBlock{display:none}
+body.mpRoom #garage .setup{grid-template-columns:1fr 27%!important;grid-template-areas:"modes launch" "actions launch"!important}
+body.mpRoom #garage .circuit{grid-area:auto!important;grid-column:1/3!important;grid-row:1/3!important;align-self:center!important;display:flex!important;align-items:center!important;flex-wrap:wrap!important;gap:12px 18px!important;padding:12px 22px!important;white-space:normal!important}
+body.mpRoom #garage .circuit>*:not(#mpBar){display:none!important}
+body.mpRoom #garage .modeBlock{display:none!important}
 #mpPanel{position:fixed;left:14px;top:104px;z-index:35;display:none;flex-direction:column;background:#0a101cd8;border:1px solid #2c3648;border-radius:10px;padding:10px 12px;width:242px;font:600 13px Arial,"Microsoft JhengHei",sans-serif}
 #mpPanel.on{display:flex}
 #mpPanel .mpHead2{display:flex;align-items:center;justify-content:space-between;gap:6px}
