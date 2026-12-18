@@ -823,7 +823,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     // The online add-on chains after the game script; a failed add-on must not block play.
     game.onload=()=>{
       const mp=document.createElement('script')
-      mp.src='assets/macau-mp-r5.js';mp.onload=ok;mp.onerror=ok
+      mp.src='assets/macau-mp-r6.js';mp.onload=ok;mp.onerror=ok
       document.body.append(mp)
     }
     document.body.append(game)
