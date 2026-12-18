@@ -10999,7 +10999,7 @@ function rollCar(m,delta,phase,player,tilt,roll,sink){
  }
 }
 function swap(){nextCamera()}
-$('#view').onclick=swap;window.addEventListener('keydown',a=>{if((a.code===(window.__mpKeys&&window.__mpKeys.view||'KeyC'))&&!a.repeat){a.preventDefault();if(window.mpViewToggle)mpViewToggle();else swap()}},true)
+$('#view').onclick=swap;window.addEventListener('keydown',a=>{if((a.code==='KeyC'||a.code==='Tab')&&!a.repeat){a.preventDefault();swap()}},true)
 // FIA GT World Cup final classification, 22 November 2026, best completed lap.
 // Cars without a published lap retain an empty reference.
 const guiaBenchmark={31:137.289,63:137.627,911:140.655,992:137.488,5:140.069,711:140.402,76:140.390,7:140.532,24:140.418,96:140.414,618:140.247,89:140.611,32:137.577,83:140.700,77:139.446}

@@ -28,13 +28,6 @@ const HB_MS=4000,GUEST_TTL=15000,HOST_TTL=18000,ROSTER_MS=12000
 const MAX_PLAYERS=8,SEND_MS=66,RENDER_DELAY=115,EXTRAPOLATE=.32,TICKS_PER_M=L/6120
 const DOTS=['#5ffbe0','#ffd24d','#ff8adf','#9dc2ff','#9fef6a','#ffa25f','#c7a2ff','#7fd7ff']
 const me={done:false,time:null,ready:false}
-// Remappable keys (settings panel) - consumed by this add-on and by the
-// guia view-swap handler.
-let __keys={view:'KeyC',board:'Tab',mirror:'KeyM'}
-try{__keys=Object.assign(__keys,JSON.parse(localStorage.getItem('macau26keys')||'{}'))}catch{}
-try{window.__mpKeys=__keys}catch(e){}
-const keyLabel=code=>({Tab:'Tab',Space:'Space',Escape:'Esc'})[code]||
- (code.startsWith('Key')?code.slice(3):code.startsWith('Arrow')?({'Left':'\u2190','Right':'\u2192','Up':'\u2191','Down':'\u2193'})[code.slice(5)]||code:code)
 const players=new Map() // id -> {name,num,host,buf,latest,group,gnum,sprite,done,time,gapT}
 const mp={room:null,live:false}
 
@@ -82,22 +75,8 @@ const css=`
 #mpOpen:hover{border-color:#a5ffe9;color:#d8fff6}
 #mpBox{position:fixed;inset:0;z-index:45;display:flex;align-items:center;justify-content:center;background:#060a12ee;font:600 14px Arial,"Microsoft JhengHei",sans-serif;color:#f2f5f8}
 #mpBox[hidden]{display:none!important}
-#mpBar{display:none;align-items:center;gap:14px}
-body.mpRoom #mpBar{display:flex}
-#mpBar .mpTrk{color:#dfe6ef;font:italic 900 14px Arial;white-space:nowrap}
-.mpCntLbl{display:flex;align-items:center;gap:6px;color:#dfe6ef;font-size:12.5px}
-.mpCntLbl input{width:64px;background:#10151f;border:1px solid #3c4a63;border-radius:8px;color:#fff;padding:6px 8px;font:bold 13px Arial;text-align:center}
-.mpCntLbl input:disabled{opacity:.55}
-.mpCntLbl input:focus{outline:2px solid #71fce1;border-color:#71fce1}
-.keyRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;color:#dfe6ef;font-size:13px}
-.keyRow button{min-width:56px;padding:6px 12px;background:#10151f;border:1px solid #3c4a63;border-radius:8px;color:#bffce9;cursor:pointer;font:bold 12px Arial}
-.keyRow button:hover{border-color:#71fce1}
-.keyRow b{color:#8b99b3;font-weight:600;font-size:12px}
-#mpSet{position:fixed;inset:0;z-index:46;display:flex;align-items:center;justify-content:center;background:#060a12dd}
-#mpSet[hidden]{display:none!important}
-#mpSetCard{position:relative;width:min(430px,94%);background:#0d141f;border:1px solid #3c4a63;border-radius:12px;padding:18px 22px;box-shadow:0 16px 50px #000c}
-#mpSetCard h3{margin:0 0 6px;font:italic 900 22px Arial}
-#mpSetHint{min-height:16px;color:#71fce1;font-size:12px;margin-top:8px}
+#mpBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(clamp(84px,13.8dvh,174px) + 10px);z-index:35;display:none;flex-wrap:wrap;justify-content:center;align-items:center;gap:14px;background:#0a101cd0;border:1px solid #2c3648;border-radius:12px;padding:10px 18px;max-width:96vw}
+#mpBar.on{display:flex}
 #mpPanel{position:fixed;left:14px;top:104px;z-index:35;display:none;flex-direction:column;background:#0a101cd8;border:1px solid #2c3648;border-radius:10px;padding:10px 12px;width:242px;font:600 13px Arial,"Microsoft JhengHei",sans-serif}
 #mpPanel.on{display:flex}
 #mpPanel .mpHead2{display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -248,16 +227,12 @@ function showRoomUI(){
  bar.hidden=panel.hidden=false
  bar.classList.add('on');panel.classList.add('on')
  box.hidden=true
- document.body.classList.add('mpRoom')
- const circuit=document.querySelector('.circuit')
- if(circuit&&bar.parentElement!==circuit)circuit.append(bar)
  if(mp.room&&mp.room.host&&!racing())showCodePop(mp.room.code)
  mpLaunchLabel();syncFormatLock()
 }
 function hideRoomUI(){
  bar.hidden=panel.hidden=true
  bar.classList.remove('on');panel.classList.remove('on')
- document.body.classList.remove('mpRoom')
  syncFormatLock()
 }
 function openLobby(){
@@ -270,8 +245,7 @@ $m('#mpClose').onclick=closeDialog
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden&&state!=='race')closeDialog()})
 function renderRoom(){
  const room=mp.room
- if(!room){hideRoomUI();document.body.classList.remove('mpRoom');return}
- document.body.classList.toggle('mpRoom',inGarage)
+ if(!room){hideRoomUI();return}
  const hostOpen=room.host
  document.getElementById('mpRoomCode').textContent=room.code
  // roster with ready badges
@@ -285,12 +259,11 @@ function renderRoom(){
  segRows(document.getElementById('mpFmt'),['快賽','正賽'],room.cfg.mode,hostOpen,i=>{mode=i;options();syncCfg();renderRoom()})
  const cnt=document.getElementById('mpCnt')
  if(hostOpen){
-  cnt.innerHTML='<label class="mpCntLbl">AI 車<input id="mpCntI" type="number" min="0" max="17" step="1" value="'+room.cfg.count+'">架</label>'
-  document.getElementById('mpCntI').onchange=e=>{
-   const n=Math.max(0,Math.min(17,Math.round(Number(e.target.value)||0)))
-   e.target.value=n;room.cfg.count=n;syncCfg();renderRoom()
-  }
- }else cnt.innerHTML='<label class="mpCntLbl">AI 車<input type="number" value="'+room.cfg.count+'" disabled>架（房主設定）</label>'
+  cnt.innerHTML='<button id="mpCntM">−</button><b>AI×'+room.cfg.count+'</b><button id="mpCntP">＋</button>'
+  const set=n=>{room.cfg.count=Math.max(0,Math.min(17,n));syncCfg();renderRoom()}
+  document.getElementById('mpCntM').onclick=()=>set(room.cfg.count-3)
+  document.getElementById('mpCntP').onclick=()=>set(room.cfg.count+3)
+ }else cnt.innerHTML='<b>AI×'+room.cfg.count+'</b>'
  segRows(document.getElementById('mpWx'),skyPresets.map(s=>s.full),skyPresets.findIndex(s=>s.id===room.cfg.weather),hostOpen,i=>{setGuiaWeather(skyPresets[i].id);syncCfg();renderRoom()})
  segRows(document.getElementById('mpBumpRow'),['幽靈','碰撞'],room.cfg.bump?1:0,hostOpen,i=>{room.cfg.bump=i===1;syncCfg();renderRoom()})
  showRoomUI()
@@ -319,77 +292,30 @@ document.getElementById('mpLeave').onclick=leaveRoom
 function garageButton(){
  const host=$('#garageActions')||document.querySelector('#garage')
  if(!host)return
- const s=document.createElement('button')
- s.id='mpSetBtn';s.textContent='⚙ 設置';s.onclick=()=>openSettings()
- host.append(s)
+ const q=document.createElement('button')
+ q.id='mpQuality';q.textContent='畫質:'+Q_NAME[qLevel]
+ q.onclick=()=>setQuality(qLevel==='low'?'med':qLevel==='med'?'high':'low')
+ host.append(q)
  const btn=document.createElement('button')
  btn.id='mpOpen';btn.textContent='🌐 聯機';btn.onclick=()=>openLobby()
  host.append(btn)
 }
 garageButton()
 setQuality(qLevel,true)
-const setBox=document.createElement('div')
-setBox.id='mpSet';setBox.hidden=true
-setBox.innerHTML=`
- <div id="mpSetCard">
-  <button id="mpSetX" aria-label="關閉" style="position:absolute;right:12px;top:10px;background:none;border:none;color:#8b99b3;font-size:20px;cursor:pointer">×</button>
-  <h3>設置</h3>
-  <label>畫質</label><div id="mpSetQ" class="mpSeg"></div>
-  <label>按鍵 — 點一下再按新按鍵（Esc 取消）</label>
-  <div class="keyRow"><span>切換車內／車外視角</span><button id="mpKView"></button></div>
-  <div class="keyRow"><span>計分表（按住）</span><button id="mpKBoard"></button></div>
-  <div class="keyRow"><span>車內後視鏡</span><button id="mpKMirror"></button></div>
-  <div class="keyRow"><span>暫停</span><b>Esc / P（固定）</b></div>
-  <div class="keyRow"><span>倒車</span><b>Q（固定）</b></div>
-  <div class="keyRow"><span>ERS 能量</span><b>Space（固定）</b></div>
-  <div id="mpSetHint"></div>
- </div>`
-document.body.append(setBox)
-function renderSet(){
- segRows(document.getElementById('mpSetQ'),['低','中','高'],['low','med','high'].indexOf(qLevel),true,i=>{setQuality(['low','med','high'][i])})
- document.getElementById('mpKView').textContent=keyLabel(__keys.view)
- document.getElementById('mpKBoard').textContent=keyLabel(__keys.board)
- document.getElementById('mpKMirror').textContent=keyLabel(__keys.mirror)
-}
-function openSettings(){
- renderSet()
- document.getElementById('mpSetHint').textContent=''
- setBox.hidden=false
-}
-document.getElementById('mpSetX').onclick=()=>{setBox.hidden=true}
-let capturing=null
-document.getElementById('mpKView').onclick=()=>{capturing='view';document.getElementById('mpSetHint').textContent='按新按鍵切換視角…'}
-document.getElementById('mpKBoard').onclick=()=>{capturing='board';document.getElementById('mpSetHint').textContent='按新按鍵開關計分表…'}
-document.getElementById('mpKMirror').onclick=()=>{capturing='mirror';document.getElementById('mpSetHint').textContent='按新按鍵開關後視鏡…'}
-addEventListener('keydown',e=>{
- if(!capturing)return
- e.preventDefault();e.stopImmediatePropagation()
- if(e.code!=='Escape'){
-  __keys[capturing]=e.code
-  for(const k of Object.keys(__keys))if(k!==capturing&&__keys[k]===e.code)__keys[k]=null
-  try{localStorage.setItem('macau26keys',JSON.stringify(__keys))}catch(err){}
-  try{window.__mpKeys=__keys}catch(err){}
- }
- document.getElementById('mpSetHint').textContent=''
- capturing=null;renderSet()
-},true)
 // The game's adaptive resolution may raise renderWidth above the cap; clamp it.
 const origAdapt=adapt
 adapt=dt=>{origAdapt(dt);const cap=Q_CAP[qLevel]||1280;if(typeof renderWidth==='number'&&renderWidth>cap){renderWidth=cap;gl.setSize(cap,cap*9/16,false)}}
 
-// Cockpit <-> exterior toggle on the configurable view key (guia dispatches here).
-window.mpViewToggle=()=>{if(state!=='race')return swap();setRaceView(view===3?0:3)}
-
 // ---------- keys: ESC pauses (or leaves the lobby page), Tab shows standings ----------
 let boardOn=false
 addEventListener('keydown',e=>{
- if(e.code===__keys.board&&!e.repeat&&state==='race'&&!inGarage){e.preventDefault();boardOn=true}
+ if(e.key==='Tab'&&!e.repeat&&state==='race'&&!inGarage){e.preventDefault();boardOn=true}
  else if(e.key==='Escape'&&!e.repeat){
   if(state==='race')pause()
   else if(!box.hidden)closeDialog()
  }
 })
-addEventListener('keyup',e=>{if(e.code===__keys.board)boardOn=false})
+addEventListener('keyup',e=>{if(e.key==='Tab')boardOn=false})
 
 // ---------- networking (MQTT relay through EMQX's public broker) ----------
 function loadMqtt(tryIdx=0){
@@ -1035,7 +961,7 @@ const mirrorCam=new T.PerspectiveCamera(26,2.7,1,630)
 let mirrorOn=true
 try{mirrorOn=localStorage.getItem('macau26mirror')!=='off'}catch{}
 addEventListener('keydown',e=>{
- if(e.code===__keys.mirror&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
+ if(e.code==='KeyM'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey){
   mirrorOn=!mirrorOn
   try{localStorage.setItem('macau26mirror',mirrorOn?'on':'off')}catch{}
   toast(mirrorOn?'車內後視鏡：開，坐入駕駛席可見（M 切換）':'車內後視鏡：關（M 切換）')
