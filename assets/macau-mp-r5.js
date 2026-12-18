@@ -227,6 +227,7 @@ function showRoomUI(){
  bar.hidden=panel.hidden=false
  bar.classList.add('on');panel.classList.add('on')
  box.hidden=true
+ if(mp.room&&mp.room.host&&!racing())showCodePop(mp.room.code)
  mpLaunchLabel();syncFormatLock()
 }
 function hideRoomUI(){
