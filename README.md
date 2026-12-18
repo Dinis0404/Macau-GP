@@ -25,4 +25,4 @@
 
 這是非官方模擬賽車遊戲。賽道、車輛和音效經過遊戲化處理，部分車款使用相近車型的錄音。模型及音效來源可在車庫的署名頁查看。
 
-此倉庫提供瀏覽器遊戲的發佈檔案。GitHub Pages 從 `main` 根目錄載入 `index.html` 和 `assets/`。如要在本機試玩，請在倉庫根目錄啟動靜態網頁伺服器，再用瀏覽器開啟。
+此倉庫提供瀏覽器遊戲的發佈檔案。GitHub Pages 從 `main` 根目錄載入 `index.html` 和 `assets/`。如要在本機試玩，可直接雙擊 `index.html` 開啟（必須保留 `assets/` 與 `assets/packs/` 資料夾），或在倉庫根目錄啟動靜態網頁伺服器後用瀏覽器開啟。離線包由 `node tools/build-file-packs.mjs` 生成，可用 `node tools/verify-file-protocol.mjs` 驗證。

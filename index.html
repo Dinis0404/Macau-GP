@@ -730,13 +730,33 @@ body.touchDriver:not(.inpits) footer button{flex-shrink:1}
   boot.querySelector('i').textContent=bar.value+'%'
   if(size===total)note.textContent='準備車庫'
  }
+ const fileMode=location.protocol==='file:'
+ const packWait={}
+ window.__guiaPack73=(file,text)=>{const done=packWait[file];if(done){delete packWait[file];done(text)}}
+ function readPackScript(file){
+  return new Promise((ok,fail)=>{
+   const script=document.createElement('script')
+   let timer=0
+   const done=()=>{clearTimeout(timer);delete packWait[file];script.remove()}
+   timer=setTimeout(()=>{done();fail(Error('Timeout '+file))},75000)
+   packWait[file]=text=>{done();ok(text)}
+   script.onerror=()=>{done();fail(Error('Missing offline pack for '+file))}
+   script.src='assets/packs/'+file.slice(file.lastIndexOf('/')+1).replace(/\.json$/,'.js')
+   document.head.append(script)
+  })
+ }
  async function read({file,bytes,hash}){
   for(let i=0;i<3;i++){
    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),75000)
    try{
-    const response=await fetch(file,{cache:i?'reload':'default',signal:ctrl.signal})
-    if(!response.ok)throw Error('HTTP '+response.status)
-    const body=await response.arrayBuffer()
+    let body
+    if(fileMode){
+     body=new TextEncoder().encode(await readPackScript(file)).buffer
+    }else{
+     const response=await fetch(file,{cache:i?'reload':'default',signal:ctrl.signal})
+     if(!response.ok)throw Error('HTTP '+response.status)
+     body=await response.arrayBuffer()
+    }
     if(body.byteLength!==bytes)throw Error('Incomplete circuit asset')
     if(globalThis.crypto?.subtle){
       const check=new Uint8Array(await crypto.subtle.digest('SHA-256',body))
@@ -784,7 +804,7 @@ body.touchDriver:not(.inpits) footer button{flex-shrink:1}
   },
   {
     "src": "assets/guia-9aa265adc620.js",
-    "integrity": "sha256-MAu2Px8LQ0vFzEiEavGH711UQWeo1PnfI0zQQFcCWEg=",
+    "integrity": "sha256-AiVROG3ayN3FojWQKLceOM16u+JbzvA07mvSj0GIIxs=",
     "optional": false
   }
 ]/* SRI:end */
@@ -797,7 +817,7 @@ body.touchDriver:not(.inpits) footer button{flex-shrink:1}
     },8000):null
     script.onload=()=>{clearTimeout(timer);ok()}
     script.onerror=()=>{clearTimeout(timer);optional?ok():fail(new Error(src))}
-    script.src=src;script.integrity=integrity
+    script.src=src;if(!fileMode)script.integrity=integrity
     document.body.append(script)
    })
   }
@@ -805,7 +825,7 @@ body.touchDriver:not(.inpits) footer button{flex-shrink:1}
   document.querySelector('main').removeAttribute('inert')
   boot.remove()
  }catch(error){
-   note.textContent='載入未完成，請檢查網絡再試。'
+   note.textContent=fileMode?'載入未完成：請確認整個壓縮包已完整解壓（需要 assets/packs 資料夾），或改用本地伺服器開啟。':'載入未完成，請檢查網絡再試。'
    const retry=boot.querySelector('button');retry.hidden=false;retry.onclick=()=>location.reload()
  }
 })()
