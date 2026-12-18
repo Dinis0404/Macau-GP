@@ -2658,6 +2658,7 @@ const rainVolume=(()=>{
  }
 })()
 
+ const screenVertex='varying vec2 p;void main(){p=uv;gl_Position=vec4(position.xy,0.,1.);}'
 // Single screen pass. Scene and depth come from the same anti-aliased frame.
 const filmPass=(()=>{
  if(mobileRender||!gl.capabilities.isWebGL2||gl.capabilities.maxSamples<2)return null
@@ -2667,13 +2668,22 @@ const filmPass=(()=>{
   type:hdr?T.HalfFloatType:T.UnsignedByteType,colorSpace:hdr?T.LinearSRGBColorSpace:T.SRGBColorSpace,depthTexture:new T.DepthTexture(16,9,T.UnsignedIntType),
   samples:Math.min(4,gl.capabilities.maxSamples)})
  const scene2d=new T.Scene(),lens2d=new T.OrthographicCamera(-1,1,1,-1,0,1)
+ const q=visualQuality
+ const sunPos={value:new T.Vector3()},warmth={value:1}
+ const exposure={clear:.79,clearing:.86,sunset:.93,cloud:.96,drizzle:1.01,storm:1.06}
+ const solar={clear:1,clearing:1.15,sunset:.83,cloud:0,drizzle:0,storm:0}
  const props={sunScreen:{value:new T.Vector3()},atmosphere:airState,eyeUp:{value:new T.Vector3()},rgb:{value:frame.texture},depthBuffer:{value:frame.depthTexture},pixel:{value:new T.Vector2()},
+  highlights:{value:scatter?scatter.texture:frame.texture},sunPos,warmth,filmExposure:{value:1},bloomPower:{value:q.bloom?(q.hdr?.032:.018):0},
   toLocal:{value:new T.Matrix4()},vanish:{value:new T.Vector2()},centers:{value:Array.from({length:4},()=>new T.Vector4())},axes:{value:Array.from({length:4},()=>new T.Vector4())},
   clip:{value:new T.Vector2(cam.near,cam.far)},focal:{value:1},studioMode:{value:0},gridFocus:{value:0},motion:{value:0},rig:{value:0},tick:{value:0},turn:{value:0}}
  const material=new T.ShaderMaterial({
   uniforms:props,depthTest:false,depthWrite:false,toneMapped:false,
   vertexShader:screenVertex,
   fragmentShader:`
+  #include <tonemapping_pars_fragment>
+  uniform vec3 sunPos;
+  uniform float filmExposure,bloomPower,warmth;
+  uniform sampler2D highlights;
   uniform sampler2D rgb;
   uniform highp sampler2D depthBuffer;
   uniform vec2 pixel,clip,vanish;
