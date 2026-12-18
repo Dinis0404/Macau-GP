@@ -749,10 +749,25 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     const chunks=await Promise.all(p.list.map(read))
     data[p.key]=p.type==='string'?chunks.join(''):Object.assign(p.type==='array'?[]:{},...chunks)
   }))
+  const options=new URLSearchParams(location.search)
+  if(options.has('shot'))await new Promise((ok,fail)=>{
+   const photo=document.createElement('script')
+   photo.onload=ok;photo.onerror=fail;photo.src='environment/review.js?v=18f';document.body.append(photo)
+  })
+  if(!options.has('original')){
+   await Promise.all(['streets','lisboa','fort','harbour','daylight','surfaces','canopy'].map(name=>new Promise((ok,fail)=>{
+    const layer=document.createElement('script')
+    layer.onload=ok;layer.onerror=fail;layer.src=`environment/${name}.js?v=19a`
+    document.body.append(layer)
+   })))
+  }
+  if(window.prepareGuiaSurfaces&&!matchMedia('(pointer:coarse), (hover:none)').matches){
+   window.guiaSurfaces=await window.prepareGuiaSurfaces(THREE)
+  }
   await new Promise((ok,fail)=>{
     const game=document.createElement('script')
     game.onload=ok;game.onerror=fail;game.src='assets/guia-9aa265adc620.js'
-    game.integrity='sha256-mqJlrcYgkE8akAd224IWU1+ZHyyOyn3bZZct+gy/h3I='
+    game.integrity='sha256-YTZQTz69w8rH2KO2B29yKKw57auSRWQ4L4LjkDVOTBQ='
     document.body.append(game)
   })
   delete window.guiaData73
