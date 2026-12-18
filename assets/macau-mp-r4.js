@@ -99,6 +99,15 @@ const css=`
 #mpPanel li s.rdy{color:#71fce1;text-decoration:none;margin-left:auto;font-size:11px}
 #mpStatusSide{min-height:15px;color:#8b99b3;font-size:11px;margin-top:6px}
 #mpBox label{display:block;color:#a9b4d0;font-size:12px;margin:12px 0 4px}
+#mpCodePop{position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:50;background:#0a101cf5;
+ border:1px solid #ffd24d66;border-radius:14px;padding:18px 26px;text-align:center;box-shadow:0 16px 50px #000c}
+#mpCodePop[hidden]{display:none!important}
+#mpCodePop .big{font:900 40px Arial;letter-spacing:.3em;color:#ffd24d;margin:8px 0 12px}
+#mpCodePop .cap{color:#a9b4d0;font-size:12px}
+#mpCodePop button{background:#ffcc32;border:none;border-radius:8px;color:#101828;font-weight:bold;
+ padding:9px 22px;cursor:pointer;font-size:13px}
+#mpCodePop button:hover{filter:brightness(1.08)}
+#mpCodePop .x{position:absolute;right:10px;top:8px;background:none;border:none;color:#8b99b3;font-size:18px;cursor:pointer}
 #mpCard{position:relative;width:min(480px,92%);max-height:94%;overflow:auto;background:#0d141f;border:1px solid #3c4a63;
  border-radius:12px;padding:18px 20px;box-shadow:0 18px 60px #000c}
 #mpCard h3{margin:0 0 4px;font:italic 900 24px Arial;letter-spacing:-.02em}
@@ -166,6 +175,20 @@ panel.innerHTML=`
  <ul id="mpList"></ul>
  <div id="mpStatusSide"></div>`
 document.body.append(panel)
+const codePop=document.createElement('div')
+codePop.id='mpCodePop';codePop.hidden=true
+codePop.innerHTML=`
+ <button class="x" aria-label="關閉">×</button>
+ <div class="cap">房間開好了 — 俾呢個號碼朋友：</div>
+ <div class="big"></div>
+ <button id="mpCodePopCopy">📋 複製邀請連結</button>`
+document.body.append(codePop)
+let codePopT=null
+function showCodePop(code){
+ const big=codePop.querySelector('.big');big.textContent=code
+ codePop.hidden=false
+ clearTimeout(codePopT);codePopT=setTimeout(()=>{codePop.hidden=true},20000)
+}
 const $m=q=>box.querySelector(q)
 const nameInput=$m('#mpName'),codeInput=$m('#mpCode')
 try{nameInput.value=localStorage.getItem('macauMpName')||''}catch{}
@@ -178,6 +201,12 @@ function showStatus(msg,err){
  for(const id of ['#mpStatusHome','#mpStatusSide']){
   const el=$m(id);if(el){el.className=cls;el.textContent=text}
  }
+}
+codePop.querySelector('.x').onclick=()=>{codePop.hidden=true}
+codePop.querySelector('#mpCodePopCopy').onclick=()=>{
+ if(!mp.room)return
+ const link=location.origin+location.pathname+'?room='+mp.room.code
+ ;(navigator.clipboard?.writeText(link)||Promise.reject()).then(()=>toast('邀請連結已複製'),()=>showStatus(link))
 }
 function segRows(el,items,active,enabled,cb){
  el.innerHTML=items.map((t,i)=>'<button data-i="'+i+'" '+(enabled?'':'disabled')+' aria-pressed="'+(i===active)+'">'+esc(t)+'</button>').join('')

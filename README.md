@@ -1,3 +1,11 @@
+# Macau GP · 澳門東望洋 GT3 — 整合版
+
+> 本分支整合咗三個 fork 嘅改動，歡迎試玩同回報：
+> - 🌧️ [tinchak0207/Macau-GP](https://github.com/tinchak0207/Macau-GP) — 環境細節、燈光與雨天路面渲染
+> - 🕹️ [HKCJohn/Macau-GP](https://github.com/HKCJohn/Macau-GP) — 操作手感、鏡頭與碰撞回饋
+> - 🌐 [Dinis0404/Macau-GP](https://github.com/Dinis0404/Macau-GP) — 線上聯機（房間、準備系統、時鐘同步開賽、車內後視鏡、畫質設定）
+> 原作：[Kasonkong/Macau-GP](https://github.com/Kasonkong/Macau-GP)
+
 # Macau GP · 澳門東望洋 GT3
 
 **[進入遊戲](https://kasonkong.github.io/Macau-GP/)**　·　[試駕 911 號車的駕駛席](https://kasonkong.github.io/Macau-GP/?car=911&view=driver)
