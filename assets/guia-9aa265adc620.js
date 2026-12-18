@@ -1247,6 +1247,7 @@ const visualQuality=(()=>{
  }
  return q
 })()
+const circuitLights={stop:{value:0},fit(){},weather(){},rear(car,braking){if(car?.brakes?.color)car.brakes.color.setHex(braking?0xff7870:0xe90e27)}}
 gl.setSize(baseWidth,baseWidth*9/16,false);c.canvas.before(gl.domElement);Object.assign(c.canvas.style,{position:'absolute',inset:0,pointerEvents:'none'})
 let renderWidth=baseWidth,slow=0,fast=0
 function adapt(dt){
@@ -1730,12 +1731,11 @@ const guardMaterial=new T.MeshPhongMaterial({side:T.DoubleSide,vertexColors:true
 roadMat.onBeforeCompile=shader=>applyStreet(shader,false)
 guardMaterial.onBeforeCompile=shader=>applyStreet(shader,true)
 function applyStreet(shader,walls){
- Object.assign(shader.uniforms,{tailLamp,streetLampField,brakeGlow,wheelBase,treadSpan,paintTable:{value:paintTable},pennants:{value:pennantTex},wetLevel,draining,airState,airTime,wetVP:{value:wetVP},wetMap:{value:walls?streetTex:wetTarget.texture},reliefMap:{value:mineralTex},crumbTex:{value:crumbTex}})
+ Object.assign(shader.uniforms,{tailLamp,streetLampField,brakeGlow,wheelBase,treadSpan,paintTable:{value:paintTable},pennants:{value:pennantTex},wetLevel,draining,weatherDetail,airState,airTime,wetVP:{value:wetVP},wetMap:{value:walls?streetTex:wetTarget.texture},reliefMap:{value:mineralTex},crumbTex:{value:crumbTex}})
  shader.fragmentShader='uniform vec3 tailLamp;uniform float brakeGlow;uniform vec4 airState;uniform float airTime;uniform float wetLevel,draining,weatherDetail;uniform mat4 wetVP;uniform vec4 wheelBase,streetLampField[4];uniform vec2 treadSpan;uniform sampler2D wetMap;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
  if(trackUV.z>.5&&wetLevel>0.&&fade>0.){
    vec4 reflected=wetVP*vec4(xyzPos,1.);
    vec2 uvWet=reflected.xy/max(.001,reflected.w)*.5+.5;
- shader.uniforms.weatherDetail=weatherDetail
    // Water collects along the gutter and the lower utility cuts. The racing
    // line dries first, without suppressing the damp shoulders on steep roads.
    float m=streetPaint.x;
@@ -1781,8 +1781,14 @@ function applyStreet(shader,walls){
     flow+=wave*rs*vec2(.085,.28);
     outgoingLight+=abs(wave)*vec3(.11,.13,.14);
    }
+   uvWet+=flow+fracture;
+   // Keep the short wall reflection intact below kerbs, break the sky and
+   // overhead sign reflection over the intervening stones.
+   float cone=clamp(1.95-1.45*water+.42*draining-.32*edge,.18,2.62);
+   vec3 reflection=texture2D(wetMap,uvWet,cone).rgb;
    float glancing=1.-abs(dot(normal,normalize(vViewPosition)));
    float fresnel=.043+.87*pow(glancing,3.4);
+   float edgeFade=smoothstep(.0,.035,min(min(uvWet.y,1.-uvWet.y),min(uvWet.x,1.-uvWet.x)));
    float variation=clamp(1.+(exposedStone-.55)*.63,.66,1.23);
    float reflectivity=(.061+fresnel*.73)*water*variation*(.44+.57*patches-.19*wheelTrack);
    ${enhanced?`reflectivity*=1.52+.78*patches+.44*rain;
@@ -2671,8 +2677,8 @@ const filmPass=(()=>{
   toLocal:{value:new T.Matrix4()},vanish:{value:new T.Vector2()},centers:{value:Array.from({length:4},()=>new T.Vector4())},axes:{value:Array.from({length:4},()=>new T.Vector4())},
   clip:{value:new T.Vector2(cam.near,cam.far)},focal:{value:1},studioMode:{value:0},gridFocus:{value:0},motion:{value:0},rig:{value:0},tick:{value:0},turn:{value:0}}
  const material=new T.ShaderMaterial({
-  uniforms:props,depthTest:false,depthWrite:false,toneMapped:false,
-  vertexShader:screenVertex,
+  uniforms:props,depthTest:false,depthWrite:false,
+  vertexShader:`varying vec2 p;void main(){p=uv;gl_Position=vec4(position.xy,0.,1.);}`,
   fragmentShader:`
   uniform sampler2D rgb;
   uniform highp sampler2D depthBuffer;
@@ -2747,7 +2753,8 @@ const filmPass=(()=>{
     float d=max(length(delta),.0001);
     float facing=max(0.,dot(delta/d,norm)-${enhanced?'.14+(.002+.000007*dist*dist)/d':'.16'});
     occlusion+=facing*(1.-smoothstep(.056,mix(.64,.238,studioMode),d));
-    if(bloomPower>0.)glow+=texture2D(highlights,p+dir*pixel*radius*19.).rgb;
+    vec3 col=texture2D(rgb,p+dir*pixel*radius*14.).rgb;
+    glow+=col*smoothstep(.48,.95,lightness(col));
     dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
    }
    float still=1.;
@@ -2853,7 +2860,8 @@ const filmPass=(()=>{
    c=max(mix(vec3(lightness(c)),c,mix(.927,1.118,studioMode)),vec3(0.));
    c+=vec3(.0015,.0028,.004)*(1.-smoothstep(0.,.26,light));
    c*=1.-.22*smoothstep(.31,.84,length((p-.5)*vec2(1.14,.97)));
-   c=ACESFilmicToneMapping(c*filmExposure);
+   vec3 curve=(c*(1.68*c+.14))/(c*(1.28*c+.43)+.23);
+   c=mix(curve,c,.51*studioMode);
    if(studioMode<.5){
     // Slight lens veiling, edge colour fringing and independent fine sensor noise.
     float strength=length(p-.5);
@@ -2870,18 +2878,13 @@ const filmPass=(()=>{
    #include <colorspace_fragment>
   }`
  })
- scene2d.add(new T.Mesh(quad,material))
+ scene2d.add(new T.Mesh(new T.PlaneGeometry(2,2),material))
  return (source=scene,camera=cam)=>{
   const ss=camera===cam||drag!==null||gl.capabilities.maxTextureSize<3200?1:1.5
   const w=Math.round(gl.domElement.width*ss),h=Math.round(gl.domElement.height*ss)
   if(frame.width!==w||frame.height!==h){
    frame.setSize(w,h);props.pixel.value.set(1/w,1/h)
-   if(scatter)scatter.setSize(Math.ceil(w/4),Math.ceil(h/4))
   }
-  q.frameWidth=w;q.frameHeight=h
-  const id=guiaWeather.id
-  props.filmExposure.value=q.exposure=exposure[id]||1
-  warmth.value=airState.value.y
   props.focal.value=.5*camera.projectionMatrix.elements[5]
   if(enhanced){
    camera.updateMatrixWorld()
@@ -2912,16 +2915,6 @@ const filmPass=(()=>{
     props.axes.value[i].set(a.x,a.y,b.x,b.y)
    })
   }
-  sunPos.value.set(.5,.5,0)
-  if(q.rays&&solar[id]){
-   direction.copy(sunDir).transformDirection(camera.matrixWorldInverse)
-   if(direction.z<-.01){
-    direction.applyMatrix4(camera.projectionMatrix)
-    const border=1-Math.max(Math.abs(direction.x),Math.abs(direction.y))
-    if(border>0)sunPos.value.set(.5+.5*direction.x,.5+.5*direction.y,solar[id]*T.MathUtils.smoothstep(border,.015,.18))
-   }
-  }
-  if(scatter){gl.setRenderTarget(scatter);gl.render(lightScene,lens2d)}
   gl.setRenderTarget(null);gl.render(scene2d,lens2d)
  }
 })()
