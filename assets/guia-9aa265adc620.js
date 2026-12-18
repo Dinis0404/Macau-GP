@@ -3,6 +3,58 @@ const $=s=>document.querySelector(s),c=$('canvas').getContext('2d'),keys=new Set
 let state='ready',t,d,x,v,e,hit,bots,rank,best=0,audio,music=true,boosting;
 
 let heading=0,rack=0,wheelAngle=0,camHeading=0,bendCam=0,bank=0,zoom=0;
+/* Camera look-around: the arrow keys walk the camera around the car.
+ Left and right aim at the car's flanks, up at its nose and down at its tail.
+ Releasing the keys eases back to the chase position much faster than before. */
+const camLook={yaw:0,pitch:0,preset:0}
+function updateCamLook(h){
+ const l=held('CamLeft')?1:0,r=held('CamRight')?1:0,u=held('CamUp')?1:0,d=held('CamDown')?1:0
+ const n=l+r+u+d
+ // Two adjacent keys walk the camera around the car. Opposite keys cancel.
+ const adjacent=(l||r)&&(u||d)&&!(l&&r)&&!(u&&d)
+ if(adjacent){
+  const corner=(l?1:-1)*((u||d)?(u?Math.PI*.75:Math.PI*.25):0)
+  const dir=Math.sign(diff(corner-camLook.yaw))||1
+  camLook.yaw+=dir*2*h
+ }else if(n===1){
+  // A single key cuts straight to that view and keeps it.
+  const target=u?Math.PI:d?0:l?Math.PI/2:-Math.PI/2
+  camLook.preset=target
+  camLook.yaw+=(target-camLook.yaw)*(1-Math.exp(-h/.09))
+ }else if(n===0){
+  // Nothing held: ease back to the view that was selected last.
+  camLook.yaw+=(camLook.preset-camLook.yaw)*(1-Math.exp(-h/.4))
+ }
+ // Rise a little as the camera leaves the chase axis so the car stays framed.
+ camLook.pitch=.22*Math.min(1,Math.abs(camLook.yaw)/1.2)
+}
+// Rotate the camera and its aim around the car's horizontal right axis so
+// the car stays framed while the camera climbs over it.
+function orbitPitch(pivot,camPos,aim,face,pitch){
+ const rx=Math.cos(face),rz=Math.sin(face)
+ const c=Math.cos(pitch),s=Math.sin(pitch)
+ const rot=(x,y,z)=>{
+  const cx=-rz*y,cy=rz*x-rx*z,cz=rx*y
+  const d=x*rx+z*rz
+  return [x*c+cx*s+rx*d*(1-c),y*c+cy*s,z*c+cz*s+rz*d*(1-c)]
+ }
+ const dx=camPos.x-pivot.x,dy=camPos.y-pivot.y,dz=camPos.z-pivot.z
+ const ax=aim.x-pivot.x,ay=aim.y-pivot.y,az=aim.z-pivot.z
+ const p=rot(dx,dy,dz),q=rot(ax,ay,az)
+ camPos.set(pivot.x+p[0],pivot.y+p[1],pivot.z+p[2])
+ aim.set(pivot.x+q[0],pivot.y+q[1],pivot.z+q[2])
+}
+// Hood camera: a turret look from a fixed point instead of an orbit.
+function turretLook(camPos,aim,face,yaw,pitch){
+ const vx=aim.x-camPos.x,vy=aim.y-camPos.y,vz=aim.z-camPos.z
+ const cy=Math.cos(yaw),sy=Math.sin(yaw)
+ const x=vx*cy-vz*sy,z=vx*sy+vz*cy
+ const rx=Math.cos(face),rz=Math.sin(face)
+ const c=Math.cos(pitch),s=Math.sin(pitch)
+ const cx=-rz*vy,cyy=rz*x-rx*z,cz=rx*vy
+ const d=x*rx+z*rz
+ aim.set(camPos.x+x*c+cx*s+rx*d*(1-c),camPos.y+vy*c+cyy*s,camPos.z+z*c+cz*s+rz*d*(1-c))
+}
 function reset(){t=d=x=v=hit=0;e=100;rank=18;boosting=false;bots=[]}
 reset()
 /* Guia Rush — original 138 BPM score, 32 bars */
@@ -100,7 +152,7 @@ $('#bgm').onclick=()=>{
  try{localStorage.guiaMusic=scoreOn?'on':'off'}catch{}
  syncScore()
 }
-window.addEventListener('keydown',a=>{if(a.code==='KeyM'&&!a.repeat)$('#bgm').click()})
+window.addEventListener('keydown',a=>{if(a.code==='KeyM'&&!a.repeat)$('#bgm').click()},true)
 
 
 function start(){
@@ -114,7 +166,7 @@ function start(){
 }
 function show(title,desc,btn){if(state==="pause")$("#record").textContent=choice.spec.make+" #"+choice.number+"　·　第 "+(lapIndex+1)+" / "+lapTotal+" 圈";$("#options").hidden=state==="pause";syncScore();keys.clear();document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));$('#title').textContent=title;$('#desc').textContent=state==='pause'?(touchDriver?'按住煞車倒車　·　油門轉前進':'W／↑ 前進　S／↓ 煞車及倒車　F 駕駛席　C 鏡頭　R 重置 +3 秒'):desc;go.textContent=btn;menu.hidden=false}
 function pause(){if(state==='pause')start();else if(state==='race'){state='pause';show('比賽暫停','按 P 或下方按鈕繼續','繼續比賽');$('#pause').textContent='繼續 P'}}
-go.onclick=start;$('#pause').onclick=pause;window.onblur=()=>{if(state==='race')pause()}
+go.onclick=start;$('#pause').onclick=pause;let autoPausedByBlur=false;window.addEventListener('blur',()=>{if(state==='race'){autoPausedByBlur=true;pause()}});window.addEventListener('focus',()=>{if(autoPausedByBlur&&state==='pause'){autoPausedByBlur=false;start()}else if(state!=='pause'){autoPausedByBlur=false}});window.addEventListener('pointerdown',()=>{autoPausedByBlur=false},true);window.addEventListener('keydown',()=>{autoPausedByBlur=false},true)
 // Guia engine audio v1
 const motorLibrary={
  "rate": 32000,
@@ -815,9 +867,9 @@ function engineSources(){
 }
 queueMicrotask(engineSources)
 // End Guia engine audio
-const key=k=>({KeyA:'ArrowLeft',KeyD:'ArrowRight',KeyW:'ArrowUp',KeyS:'ArrowDown'})[k]||k
-window.onkeydown=a=>{let k=key(a.code);if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyQ','Space','KeyP','Enter'].includes(k))return;a.preventDefault();if(a.repeat)return;if(k==='KeyP')pause();if(k==='Enter'&&state!=='race')start();if(state==='race')keys.add(k)}
-window.onkeyup=a=>{keys.delete(key(a.code))}
+const key=k=>({KeyA:'DriveLeft',KeyD:'DriveRight',KeyW:'DriveUp',KeyS:'DriveDown',ArrowLeft:'CamLeft',ArrowRight:'CamRight',ArrowUp:'CamUp',ArrowDown:'CamDown'})[k]||k
+window.addEventListener('keydown',a=>{if(inGarage)return;let k=key(a.code);if(!['DriveLeft','DriveRight','DriveUp','DriveDown','CamLeft','CamRight','CamUp','CamDown','KeyQ','Space','KeyP','Enter','KeyE','KeyZ','KeyO','KeyN','Tab'].includes(k))return;a.preventDefault();if(a.repeat)return;if(k==='KeyP')pause();if(k==='Enter'&&state!=='race')start();if(state==='race')keys.add(k)},true)
+window.addEventListener('keyup',a=>{keys.delete(key(a.code))},true)
 window.addEventListener('blur',()=>keys.clear())
 document.querySelectorAll('[data-k]').forEach(b=>{b.onpointerdown=a=>{if(state!=="race")return;b.setPointerCapture(a.pointerId);keys.add(b.dataset.k);b.classList.add('on')};b.onlostpointercapture=()=>{keys.delete(b.dataset.k);b.classList.remove('on')}})
 const sin=Math.sin,clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
@@ -932,6 +984,52 @@ const curvature=angles.map((_,i)=>diff(angle(i+5)-angle(i-5))/10)
 
 const turns=[[264,'水塘彎'],[1084,'文華東方彎'],[1900,'葡京彎'],[2062,'加思欄彎'],[2543,'醫院彎'],[2669,'白頭馬路'],[2760,'產房彎'],[3015,'劏狗環'],[3175,'松山連彎'],[3305,'松山連彎'],[3385,'松山連彎'],[3600,'山頂彎'],[3657,'松山下坡'],[3833,'海邊馬路'],[3954,'警察彎'],[4112,'摩囉園'],[4273,'馬交石炮台'],[4423,'海角遊魂彎'],[4692,'新濠髮夾彎'],[4746,'髮夾彎出口'],[4855,'漁翁街'],[5348,'漁翁彎'],[5945,'水塘北角彎'],[6200,'終點直路']]
 const held=k=>+keys.has(k)
+/* ===== Keyboard steering feel (Forza-style) : injected ===== */
+const STEER_KEY='guia26SteerCfg'
+const steerCfg={sens:1,returnRate:1,maxSteer:1}
+try{const q=JSON.parse(localStorage.getItem(STEER_KEY)||'{}');
+ if(Number.isFinite(q.sens))steerCfg.sens=clamp(q.sens,.4,2)
+ if(Number.isFinite(q.returnRate))steerCfg.returnRate=clamp(q.returnRate,.4,2)
+ if(Number.isFinite(q.maxSteer))steerCfg.maxSteer=clamp(q.maxSteer,.6,1)
+}catch{}
+const kbSteer={value:0}
+let kbSteerReady=false
+function saveSteerCfg(){try{localStorage.setItem(STEER_KEY,JSON.stringify(steerCfg))}catch{}}
+function resetKbSteer(){kbSteer.value=0;kbSteerReady=false}
+function updateKbSteer(h){
+ const target=(held('DriveRight')-held('DriveLeft'))*steerCfg.maxSteer
+ // Progressive ramp toward target; sensitivity scales the attack rate.
+ const attack=11*steerCfg.sens
+ const release=26*steerCfg.returnRate
+ // Reversing the wheel is a counter-steer. It has to be near instant or the
+ // slide is already over by the time the driver catches it.
+ const flip=target*kbSteer.value<0
+ const tau=target===0?release:flip?attack*3.2:attack
+ const next=approach(kbSteer.value,target,h,1/tau)
+ kbSteer.value=Math.abs(next)<1e-4?0:next
+ return kbSteer.value
+}
+/* ===== end injected steering feel ===== */
+/* ===== Driver aids config : injected ===== */
+const AID_KEY='guia26DriverAid'
+const driverAid={abs:true,tc:true,steerAssist:.4,autoBrake:0,stability:.5,manual:false,grip:1}
+try{const q=JSON.parse(localStorage.getItem(AID_KEY)||'{}');
+ if(typeof q.abs==='boolean')driverAid.abs=q.abs
+ if(typeof q.tc==='boolean')driverAid.tc=q.tc
+ if(Number.isFinite(q.steerAssist))driverAid.steerAssist=clamp(q.steerAssist,0,1)
+ if(Number.isFinite(q.autoBrake))driverAid.autoBrake=clamp(q.autoBrake,0,1)
+ if(Number.isFinite(q.stability))driverAid.stability=clamp(q.stability,0,1)
+ if(typeof q.manual==='boolean')driverAid.manual=q.manual
+ if(Number.isFinite(q.grip))driverAid.grip=clamp(q.grip,.85,1.2)
+}catch{}
+function saveDriverAid(){try{localStorage.setItem(AID_KEY,JSON.stringify(driverAid))}catch{}}
+// effective assist flag used by contact() for ABS/TC
+const aidAbs=()=>assist&&driverAid.abs
+const aidTc=()=>assist&&driverAid.tc
+/* ===== end driver aids config ===== */
+let prevUpshift=false,prevDownshift=false
+function doUpshift(p){if(p.shift>0||p.gear>=5||p.reverse)return;p.gear++;p.shift=.18;p.cut=.055}
+function doDownshift(p){if(p.shift>0||p.gear<=0)return;p.gear--;p.shift=.15;p.cut=.03}
 heading=camHeading=angle(0)
 // Race #90, final classification, 22 Nov 2026. Minimum mass and high-speed % per FIA BoP V1, 05 Nov.
 // Other dimensions, power, grip, gearing and balance are simulation tuning.
@@ -1001,10 +1099,15 @@ function shiftPower(p,h){
  }
  const omega=Math.max(0,(p.wheels[1].omega+p.wheels[3].omega)*.5),red=carSpec.redline
  p.shift=Math.max(0,p.shift-h);p.cut=Math.max(0,p.cut-h)
- if(!p.shift){
+ if(!driverAid.manual&&!p.shift){
   let sync=Math.max(p.u,0)/R*gears[p.gear]*9.549/red
   if(p.gear<5&&sync>.938&&p.gas>.24){p.gear++;p.shift=.205;p.cut=.065}
   else if(p.gear>0&&sync<.622){p.gear--;p.shift=.17;p.cut=.038}
+ }
+ if(driverAid.manual&&p.gas>.05){
+  // 手动挡断油保护：即使玩家不换挡，超过红线也切断动力
+  const rpmNow=Math.max(1900+1800*p.gas,omega*gears[p.gear]*9.549)
+  if(rpmNow>red*1.015)p.cut=Math.max(p.cut,.03)
  }
  const ratio=gears[p.gear],shaft=omega*ratio*9.549
  const target=Math.max(1900+1800*p.gas,shaft)
@@ -1014,7 +1117,8 @@ function shiftPower(p,h){
  const hi=clamp((p.u*3.6-205)/5,0,1)
  const power=carSpec.kw*1000*(1+carSpec.adjust*.01*hi)
  const torque=Math.min(power/(.10472*p.rpm),power/(.10472*red*.745)*curve)
- const drive=p.cut?0:torque*p.gas*limit
+ const launchFade=clamp(.42+(1-.42)*(p.u*3.6/140),.42,1)
+const drive=p.cut?0:torque*p.gas*limit*launchFade
  const coast=(1-p.gas)*clamp((p.u-2)/9,0,1)*(32+56*rev)
  return (drive-coast)*ratio*.958
 }
@@ -1030,7 +1134,7 @@ function newCar(speed=0){
  while(gear<5&&speed*gears[gear]/R*9.549>carSpec.redline*.95)gear++
  return {wheels,reverse:false,shiftHold:0,backView:0,u:speed,w:0,r:0,ax:0,ay:0,rack:0,steer:0,gas:0,brake:0,gear,rpm:Math.max(1900,speed*gears[gear]/R*9.549),
   shift:0,cut:0,tc:0,abs:0,transfer:0,transferRate:0,roll:0,rollRate:0,down:0,
-  energy:100,boost:false,dx:0,dy:0,yawStep:0,fx:0,fy:0}
+  energy:100,boost:false,dx:0,dy:0,yawStep:0,fx:0,fy:0,handbrake:false}
 }
 
 let afterRain=false
@@ -1042,22 +1146,29 @@ function contact(w,p,h,drive,assist,grip){
  const reg=Math.hypot(vx,2.2)
  const load=w.load
  const dry=afterRain?0:1
-  const mu=grip*(w.front?1.59+dry*.073:1.64+dry*.093)*Math.pow(2400/Math.max(500,load),.098)
+  const mu=grip*(w.front?1.6854+dry*.073:1.7384+dry*.093)*Math.pow(2400/Math.max(500,load),.15)
  const max=mu*load
- const lat=-vy/(reg*(w.front?.111-dry*.005:.101-dry*.005))
+ const lat=-vy/(reg*(w.front?.075-dry*.005:.068-dry*.005))
  w.angle=Math.atan2(-vy,reg)
  const slip0=(w.omega*R-vx)/reg
  let brake=p.brake*(w.front?4440:3410)
- if(assist&&brake>0){
+ if(aidAbs()&&brake>0){
   const available=max*R*clamp(.946-.37*Math.abs(lat),.42,.946)
   const cap=available*clamp(1+(slip0*Math.sign(vx)+.108)*6,.04,1.04)
   if(brake>cap&&Math.abs(vx)>2.5)p.abs=.09
   if(Math.abs(vx)>1.7)brake=Math.min(brake,cap)
  }
- if(assist&&(p.reverse?drive<0:drive>0)){
+ if(aidTc()&&(p.reverse?drive<0:drive>0)){
   const cap=max*R*clamp(.952-.64*Math.abs(lat),.10,.952)*clamp(1+(.107-slip0*Math.sign(drive))*6,.015,1.02)
   if(Math.abs(drive)>cap)p.tc=.09
   drive=clamp(drive,-cap,cap)
+ }
+ // Handbrake: lock rear wheels without ABS, cut rear drive, cut rear lateral grip -> drift.
+ let latGrip=lat
+ if(p.handbrake&&!w.front){
+  drive=0
+  brake=Math.max(brake,2100)
+  latGrip=lat*.20
  }
  // Resolve wheel inertia faster than the chassis near standstill (high slip stiffness).
  const n=clamp(Math.ceil(h*1.92*max*R*R/(.108*reg*w.inertia)),1,30)
@@ -1065,11 +1176,12 @@ function contact(w,p,h,drive,assist,grip){
  let fx=0,fy=0,slip=0
  for(let j=0;j<n;j++){
   slip=(w.omega*R-vx)/reg
-  let long=slip/.108,q2=long*long+lat*lat
-  // Combined force circle with a peak and a lower sliding plateau.
+  const rawLong=slip/.108
+  // Grip circle: soft-limit longitudinal slip so braking keeps steering grip (trail braking).
+  const long=1.6*Math.tanh(rawLong/1.6),q2=long*long+latGrip*latGrip
   const scale=max*(.80+.072*dry+(.27-.072*dry)/(1+.14*q2*q2))*Math.tanh(1.72*Math.sqrt(q2))/Math.sqrt(q2+1e-15)
   const force=long*scale
-  fx+=force;fy+=lat*scale
+  fx+=force;fy+=latGrip*scale
   let next=w.omega+(drive-R*force)*invI
   w.omega=Math.sign(next)*Math.max(0,Math.abs(next)-brake*invI)
   w.spin=(w.spin+w.omega*dt)%(2*Math.PI)
@@ -1082,9 +1194,16 @@ function contact(w,p,h,drive,assist,grip){
 function integrate(p,h,input,gas,brake,ers,assist,grade=0,camber=0,grip=1,vertical=0){
  const speed=Math.hypot(p.u,p.w)
  p.abs=Math.max(0,p.abs-h);p.tc=Math.max(0,p.tc-h)
- p.rack=approach(p.rack,input,h,p.rack*input<0?.026:input?.113:.052)
+ p.rack=approach(p.rack,input,h,p.rack*input<0?.026:input?.113:.038)-((p.sat||0)*2.4*Math.max(0,1-Math.abs(input)/.25))*h
  if(!input&&Math.abs(p.rack)<.001)p.rack=0
- const lock=Math.min(.76,(.036)+Math.atan(axle*(.003+28/(speed*speed+11))))
+ // Braking: the car slows down and the speed-sensitive lock opens up, so the
+ // steering the driver is still holding turns into a hard turn. The lock is
+ // frozen at the level it had when the brake went on, and released when
+ // the brake comes off - a real steering ratio does not change while you
+ // are braking.
+ if(brake>.06){if(!p.lockSpeed)p.lockSpeed=speed}else p.lockSpeed=0
+ const lockSpd=p.lockSpeed||speed
+ const lock=Math.min(.76,(.045)+Math.atan(axle*(.003+28/(lockSpd*lockSpd+11))))
  p.steer=lock*p.rack
  p.gas=approach(p.gas,gas*(1-brake),h,gas>p.gas?.145:.043)
  p.brake=approach(p.brake,brake,h,brake?.081:.04)
@@ -1097,15 +1216,21 @@ function integrate(p,h,input,gas,brake,ers,assist,grade=0,camber=0,grip=1,vertic
  const down=carSpec.aero*p.u*p.u
  p.down=down
  // Damped pitch and roll response, driven by contact forces. Aero loads act separately.
- p.transferRate+=h*(32*32*(p.fx*CG/axle-p.transfer)-2*.84*32*p.transferRate)
+ // Braking pitches the car forward and takes the load off the rear axle.
+ // Once the rear tyres are light they cannot hold the car straight and
+ // a rear-drive car spins on its own. The pitch transfer is halved
+ // while the brake is on, which is the load a real car keeps through a
+ // heavy stop. Release the brake and the original pitch comes back.
+ const transferK=1.12*(1-.35*brake)
+ p.transferRate+=h*(32*32*(p.fx*CG/axle*transferK-p.transfer)-2*.84*32*p.transferRate)
  p.transfer+=p.transferRate*h
- p.rollRate+=h*(27*27*(p.fy*CG/trackWidth-p.roll)-2*.79*27*p.rollRate)
+ p.rollRate+=h*(27*27*(p.fy*CG/trackWidth*1.08-p.roll)-2*.79*27*p.rollRate)
  p.roll+=p.rollRate*h
  const gravity=M*G/Math.sqrt(1+grade*grade+camber*camber)
  const weight=Math.max(0,gravity+M*vertical)
  const front=clamp(weight*FD+down*(FD-.021)-p.transfer,0,weight+down)
- const k=Math.tan(p.steer)/axle
- let fx=0,fy=0,moment=0
+ const k=Math.tan(p.steer+(p.escWheel||0))/axle
+ let fx=0,fy=0,moment=0,fyF=0
  for(let i=0;i<4;i++){
   const w=p.wheels[i],pair=w.front?front:weight+down-front
   // Rightward acceleration loads the left pair; constrain each axle to conserve load.
@@ -1113,14 +1238,26 @@ function integrate(p,h,input,gas,brake,ers,assist,grade=0,camber=0,grip=1,vertic
   w.steer=w.front?Math.atan2(axle*k,1-w.Y*k):0
   contact(w,p,h,w.front?0:drive*.5+(w.Y<0?lsd:-lsd),assist,grip)
   fx+=w.fx;fy+=w.fy;moment+=w.X*w.fy-w.Y*w.fx
+  if(w.front)fyF+=w.fy
  }
+ p.sat=clamp(fyF*.03/250,-1,1)
  p.fx=fx;p.fy=fy
  p.ax=(fx-carSpec.drag*p.u*Math.abs(p.u)-.014*(weight+down)*Math.tanh(p.u*.72)-gravity*grade)/M
- p.ay=(fy-1.36*p.w*Math.abs(p.w)-gravity*camber)/M
+ const slp=Math.abs(p.w)/Math.max(1,Math.abs(p.u))
+const dampFade=gas>.15?clamp(1-(slp-.12)/.12,.25,1):1
+p.ay=(fy-.55*M*p.w*Math.abs(p.w)*dampFade-gravity*camber)/M
  // Linear momentum is advanced in the old body frame, then expressed in the new frame.
  const dr=moment/IZ*h
  p.yawStep=(p.r+dr*.5)*h
  p.r+=dr
+ // Corner exit: once the wheel is centred, bleed off the residual yaw so the
+ // car settles instead of carrying on around. The assist fades out as the
+ // sideslip grows, so a deliberate slide keeps its own momentum.
+ if(Math.abs(input)<.08){
+  const sl=Math.abs(p.w)/Math.max(1,Math.abs(p.u))
+  const cal=clamp(1-(sl-.03)/.12,0,1)
+  if(cal>0)p.r-=p.r*18*cal*h
+ }
  p.dx=(p.u+p.ax*h*.5)*h;p.dy=(p.w+p.ay*h*.5)*h
  let u=p.u+p.ax*h,w=p.w+p.ay*h
  p.u=u*cos(p.yawStep)+w*sin(p.yawStep)
@@ -1154,7 +1291,7 @@ function roadPlane(z,offset){
 const advisory=cornerGuide.slice()
 for(let i=L-2;i>=0;i--)advisory[i]=Math.min(advisory[i],Math.sqrt(advisory[i+1]**2+2*lengths[i]*(11.5+.0011*advisory[i+1]**2)))
 
-function wallContact(p,side){
+function wallContact(p,side,h){
  if(Math.abs(side)+2.95<half(d))return side
  let rel=diff(heading-angle(d)),a=cos(rel),b=sin(rel),k=interpRoad(roadK,d)/lengths[idx(d)]
  let depth=0,X=0,Y=0,sign=0,theta=0
@@ -1170,14 +1307,31 @@ function wallContact(p,side){
   const nx=sign*sin(theta),ny=sign*cos(theta),lever=X*ny-Y*nx
   const impact=p.u*nx+p.w*ny+lever*p.r
   if(impact>0){
-   const J=impact*(impact>1.5?1.085:1)/(1/M+lever*lever/IZ)
+   // A rigid barrier: the normal velocity is mostly absorbed, the car does
+   // not bounce back like a billiard ball.
+   const e=impact>2?.34:.1
+   const J=(1+e)*impact/(1/M+lever*lever/IZ)
    p.u-=J*nx/M;p.w-=J*ny/M;p.r-=J*lever/IZ
    const arm=X*nx+Y*ny,along=-p.u*ny+p.w*nx+arm*p.r
-   const friction=clamp(along/(1/M+arm*arm/IZ),-.24*J,.24*J)
+   // Crumpling metal against concrete: the slide along the wall is scrubbed
+   // hard, and the barrier keeps on scrubbing while the car slides down it.
+   const lim=.55*J+M*7*h
+   const friction=clamp(along/(1/M+arm*arm/IZ),-lim,lim)
    p.u+=friction*ny/M;p.w-=friction*nx/M
    p.r=clamp(p.r-friction*arm/IZ,-4.8,4.8)
-   if(impact>.85)wall=.62
-    if(impact>.85&&typeof coach73!=="undefined")coach73.wall(X,Y,nx,ny,impact,along)
+   if(impact>.85){
+    wall=clamp(.3+impact*.26,.3,.95)
+    impactTone(clamp(impact*.16,.08,1))
+    if(typeof coach73!=="undefined")coach73.wall(X,Y,nx,ny,impact,along)
+   }
+  }else if(depth>.02){
+   // Sliding down the barrier: the tyres keep scrubbing even though nothing
+   // is pushing into the wall any more.
+   const arm=X*nx+Y*ny,along=-p.u*ny+p.w*nx+arm*p.r
+   const lim=M*7*h
+   const friction=clamp(along/(1/M+arm*arm/IZ),-lim,lim)
+   p.u+=friction*ny/M;p.w-=friction*nx/M
+   p.r=clamp(p.r-friction*arm/IZ,-4.8,4.8)
   }
   side-=sign*depth
  }
@@ -1263,15 +1417,48 @@ function recover(){
  // Stay behind the previous position and clear any occupied grid space.
  d=Math.max(0,d-2)
  for(let j=0;j<18;j++)for(let b of bots)if(Math.abs(nearGap(b.z-d))<7)d=Math.max(0,d+nearGap(b.z-d)-8)
- spawnVehicle();phys.energy=e=energy;t+=3;recovery=1.5;keys.clear()
+ spawnVehicle();phys.energy=e=energy;t+=3;recovery=1.5;keys.clear();resetKbSteer()
  document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'))
 }
 function moveCar(h){
  const p=phys,rel=heading-angle(d),side=x*lane(d),plane=roadPlane(d,side),g=plane.slope
  const along=p.u*cos(rel)-p.w*sin(rel)
- const steer=held('ArrowRight')-held('ArrowLeft')||analog?.steer||0
- const go=held('ArrowUp')||analog?.gas||0,shared=held('ArrowDown')
- const back=held('KeyQ')||analog?.back
+ let steer=analog?.steer||updateKbSteer(h)
+ /* ===== Driver aids : steering assist + stability control ===== */
+ const spd=Math.hypot(p.u,p.w)
+ const slipAng=Math.atan2(p.w,Math.max(Math.abs(p.u),2))
+ // Steering assist: narrow steering at speed to prevent oversteer (speed-sensitive).
+ if(driverAid.steerAssist>0){
+  const speedFade=clamp((spd-18)/42,0,1)
+  steer*=1-driverAid.steerAssist*speedFade*.35
+ }
+ // Stability control: counter-steer when rear steps out, proportional to slip angle.
+ // The correction is applied to the road-wheel angle rather than to the steering
+ // command: the command is scaled by the speed-sensitive lock (only ~3 deg of road
+ // wheel at 60 m/s), so a command-level correction had almost no authority exactly
+ // when it was needed. It also fades out once the slide is past recovery, so the
+ // driver keeps the last word in a full spin.
+ p.escWheel=0
+ if(driverAid.stability>0&&spd>6){
+  const excess=Math.abs(slipAng)-.07
+  if(excess>0){
+   const counter=-Math.sign(p.w)*clamp(excess/.4,0,1)*.32*driverAid.stability
+   p.escWheel=clamp(counter*.45,-.3,.3)*clamp((Math.abs(slipAng)-.07)/.1,0,1)*clamp((.7-Math.abs(slipAng))/.7,0,1)
+  }
+  // Yaw-rate criterion. On corner exit the body is only a couple of degrees
+  // off, so the sideslip trigger above never fires, yet the car keeps
+  // rotating for a quarter of a second. When the wheel is centred and the car
+  // is still spinning quickly, counter-steer to pull it straight. The
+  // correction goes to the tyres only, so the wheel on screen stays where the
+  // driver left it.
+  if(Math.abs(steer)<.12&&Math.abs(p.steer)<.05&&Math.abs(p.r)>.14&&Math.abs(slipAng)<.12){
+   const yr=clamp((Math.abs(p.r)-.14)/.5,0,1)
+   p.escWheel=clamp(p.escWheel-Math.sign(p.r)*yr*.24*driverAid.stability,-.3,.3)
+  }
+ }
+ /* ===== end driver aids steering ===== */
+ const go=held('DriveUp')||analog?.gas||0,shared=held('DriveDown')
+ const back=analog?.back||false
  let askReverse=back,brake=shared||analog?.brake||0
  // Brake through the complete stop. A pedal press at rest engages reverse immediately.
  // A driver coming to a stop has a short release window before the gear engages.
@@ -1282,17 +1469,34 @@ function moveCar(h){
      askReverse=true;brake=0
    }
  }else p.shiftHold=0
+ // Manual transmission: shift on key press edges.
+ if(driverAid.manual&&state==='race'){
+  const up=held('KeyE')||analog?.upshift||false
+  const down=held('KeyQ')||held('KeyZ')||analog?.downshift||false
+  if(up&&!prevUpshift)doUpshift(p)
+  if(down&&!prevDownshift)doDownshift(p)
+  prevUpshift=up;prevDownshift=down
+ }
+ p.handbrake=!!(held('Space')||held('KeyO')||analog?.handbrake)
+ // Cornering brake assist: gentle braking when approaching a bend too fast.
+ if(driverAid.autoBrake>0&&spd>8&&p.u>0){
+  const ahead=advisory[idx(d+clamp(spd*1.1,18,95))]
+  const excess=p.u-ahead
+  if(excess>0)brake=Math.max(brake,clamp(excess/18,0,1)*.28*driverAid.autoBrake)
+ }
  const [power,stop]=selectDrive(p,h,go,brake,askReverse)
- integrate(p,h,steer,power,stop,held('Space')||analog?.ers,assist,g*cos(rel),-g*sin(rel),1,plane.normalK*along*along)
+ integrate(p,h,steer,power,stop,held('KeyN')||analog?.ers,assist,g*cos(rel),-g*sin(rel),driverAid.grip,plane.normalK*along*along)
  // Preserve signed momentum including sideways travel and spins. Correct for the inner/outer line.
  const metric=plane.step
  const ds=(p.dx*cos(rel)-p.dy*sin(rel))/Math.max(.37,metric)
  const mid=heading-angle(d+.5*ds)
  let off=side+p.dx*sin(mid)+p.dy*cos(mid)
  d=Math.max(-100,d+ds);heading=diff(heading+p.yawStep)
- off=wallContact(p,off);x=off/lane(d)
+ off=wallContact(p,off,h);x=off/lane(d)
  rack=p.rack;wheelAngle=p.steer;boosting=p.boost;e=p.energy
- camHeading=diff(heading+clamp(diff(camHeading-heading)*Math.exp(-h/.074),-.19,.19))
+ const slipB=p.u>3?clamp(Math.atan2(p.w,p.u),-.4,.4):0
+ const track=diff(heading+slipB*.55)
+ camHeading=diff(track+clamp(diff(camHeading-track)*Math.exp(-h/.074),-.19,.19))
  const hair=clamp((32-Math.abs(d-4692))/19,0,1)
  const turn=Math.max(hair,clamp((Math.abs(diff(angle(d+10)-angle(d-8)))/18-.014)*17,0,1))
  bendCam=approach(bendCam,turn,h,.16)
@@ -1307,7 +1511,10 @@ function contactBot(b,sep,gap,clearance){
   if(closing>0){
    let impulse=.63*closing
    ahead-=impulse;b.v+=impulse*.74
-   if(closing>2.4)hit=.68
+   if(closing>2.4){
+    hit=clamp(.32+closing*.15,.32,.95)
+    impactTone(clamp(closing*.15,.07,1))
+   }
     if(closing>1.2&&typeof coach73!=="undefined")coach73.bump(b,sep,gap,closing,true)
   }
   d=Math.min(d,d+gap-clearance)
@@ -1316,9 +1523,12 @@ function contactBot(b,sep,gap,clearance){
   x=clamp(b.x+sign*2.12/lane(d),-1,1)
   b.x=clamp(x-sign*2.12/lane(d),-1,1)
   if(across*sign<0){
-   if(Math.abs(across)>.92)hit=.56
+   if(Math.abs(across)>.92){
+    hit=clamp(.28+Math.abs(across)*.3,.28,.9)
+    impactTone(clamp(Math.abs(across)*.2,.07,.95))
+   }
     if(Math.abs(across)>.92&&typeof coach73!=="undefined")coach73.bump(b,sep,gap,Math.abs(across),false)
-   p.r+=clamp(-across*gap*.055,-.43,.43);across*=-.11
+   p.r+=clamp(-across*gap*.034,-.26,.26);across*=-.11
   }
  }
  p.u=ahead*co+across*si;p.w=-ahead*si+across*co
@@ -1326,6 +1536,7 @@ function contactBot(b,sep,gap,clearance){
 function nearGap(n){return n-L*Math.round(n/L)}
 let lapEvent=null,startLights=0,launchPending=false,clutchInput=0
 function tick(h){
+ updateCamLook(h)
  if(startLights||launchPending){waitForGreen(h);return}
  t+=h;hit=Math.max(0,hit-h);wall=Math.max(0,wall-h);recovery=Math.max(0,recovery-h)
  moveCar(h)
@@ -1776,9 +1987,9 @@ function weatherChange(step=1){
  setGuiaWeather(skyPresets[(index+step+skyPresets.length)%skyPresets.length].id)
 }
 $('#weather').onclick=()=>weatherChange()
-addEventListener('keydown',e=>{
+window.addEventListener('keydown',e=>{
  if(e.code==='KeyB'&&!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey)weatherChange(e.shiftKey?-1:1)
-})
+},true)
 
 function roadMirror(){
  wetLevel.value=lakeWet.value=0
@@ -9431,10 +9642,36 @@ function resetStartingGrid(){
 function redArray(){return startLights?Math.min(5,1+Math.floor((gridTicks-startLights)/(gridTicks*.166))):0}
 function waitForGreen(h){
  if(launchPending)return
- const pedal=held('ArrowUp')||analog?.gas||0
+ const pedal=held('DriveUp')||analog?.gas||0
  clutchInput=approach(clutchInput,pedal,h,.085)
  phys.rpm=approach(phys.rpm,1900+clutchInput*(carSpec.redline*.62-1900),h,.055)
  if(--startLights===0)launchPending=true
+}
+// Metal on concrete: a filtered noise burst over a low thud. The impact
+// strength sets the brightness and the weight of the hit.
+function impactTone(strength){
+ const ctx=audio
+ if(!ctx||ctx.state!=='running')return
+ const now=ctx.currentTime,s=clamp(strength,0,1)
+ const len=.14+s*.32
+ const buf=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*len),ctx.sampleRate)
+ const data=buf.getChannelData(0)
+ for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*Math.pow(1-i/data.length,1.6)
+ const src=ctx.createBufferSource();src.buffer=buf
+ const filt=ctx.createBiquadFilter();filt.type='bandpass'
+ filt.frequency.value=760+s*2100;filt.Q.value=.8
+ const vol=ctx.createGain()
+ vol.gain.setValueAtTime(.0001,now)
+ vol.gain.exponentialRampToValueAtTime(.12*s+.012,now+.008)
+ vol.gain.exponentialRampToValueAtTime(.0001,now+len)
+ src.connect(filt).connect(vol).connect(ctx.destination);src.start();src.stop(now+len+.02)
+ const osc=ctx.createOscillator(),og=ctx.createGain()
+ osc.type='triangle'
+ osc.frequency.setValueAtTime(160,now);osc.frequency.exponentialRampToValueAtTime(46,now+.2)
+ og.gain.setValueAtTime(.0001,now)
+ og.gain.exponentialRampToValueAtTime(.11*s+.01,now+.01)
+ og.gain.exponentialRampToValueAtTime(.0001,now+.24)
+ osc.connect(og).connect(ctx.destination);osc.start();osc.stop(now+.26)
 }
 function startingTone(green){
  const ctx=music&&audio
@@ -9999,7 +10236,7 @@ window.addEventListener('keydown',ev=>{
  if(ev.code==='KeyJ'&&!ev.repeat&&!ev.altKey&&!ev.ctrlKey&&!ev.metaKey&&!inGarage&&state==='race'&&view===3){
   ev.preventDefault();driverCell?.windscreen.wipe()
  }
-})
+},true)
 function makeWindscreen(root,kind,display){
  // Fit the curved windscreen to each local source mesh, in its inclined tangent plane.
  // Y/Z at the cowl, tilt sine, height, normal displacement coefficients, widths,
@@ -10352,7 +10589,7 @@ function eyePlacement(body,aim,surge=0){
  driverCell.gazeAt=t;driverCell.gazeZ=d
  const look=driverCell.gaze
  const pitch=-[.122,.121,.122,.126,.122,.123,.132,.131][carSpec.id]+pitchOffset+bump*.41
- eye.rotation.set(pitch,-look+.31*bump,-bank*.48+.00034*wave+lean,'YXZ')
+ eye.rotation.set(pitch+camLook.pitch*.62,-look+camLook.yaw+.31*bump,-bank*.48+.00034*wave+lean,'YXZ')
  cam.position.copy(eye.position).add(new T.Vector3(...rig.eye)).applyQuaternion(body.quaternion).add(body.position)
  cam.quaternion.copy(body.quaternion).multiply(eye.quaternion)
  aim.set(0,0,-15).applyQuaternion(cam.quaternion).add(cam.position)
@@ -10669,8 +10906,8 @@ function constructCockpit(kind){
    text(rpm,.836,.503,r*.54,.273)
    text('RPM',.836,.714,.093,.24,faint)
    rect(0,.826,1,.174,'#252933')
-   text('TC '+(assist?'ON':'OFF'),.171,.92,.095,.282,phys.tc>.02?'#ffb750':'#c1efcd')
-   text('ABS '+(assist?'ON':'OFF'),.82,.92,.095,.29,phys.abs>.02?'#ffb750':'#c1efcd')
+   text('TC '+(aidTc()?'ON':'OFF'),.171,.92,.095,.282,phys.tc>.02?'#ffb750':'#c1efcd')
+   text('ABS '+(aidAbs()?'ON':'OFF'),.82,.92,.095,.29,phys.abs>.02?'#ffb750':'#c1efcd')
    text(number26(current),.5,.92,.112,.252,color)
    display.needsUpdate=true
    if(panels.has('clock')){
@@ -10762,7 +10999,7 @@ function rollCar(m,delta,phase,player,tilt,roll,sink){
  }
 }
 function swap(){nextCamera()}
-$('#view').onclick=swap;window.addEventListener('keydown',a=>{if(a.code==='KeyC'&&!a.repeat)swap()})
+$('#view').onclick=swap;window.addEventListener('keydown',a=>{if((a.code==='KeyC'||a.code==='Tab')&&!a.repeat){a.preventDefault();swap()}},true)
 // FIA GT World Cup final classification, 22 November 2026, best completed lap.
 // Cars without a published lap retain an empty reference.
 const guiaBenchmark={31:137.289,63:137.627,911:140.655,992:137.488,5:140.069,711:140.402,76:140.390,7:140.532,24:140.418,96:140.414,618:140.247,89:140.611,32:137.577,83:140.700,77:139.446}
@@ -10933,7 +11170,7 @@ function drawRaceHud(){
  if(amount>.002)arc(47,48,36,u,u+w*amount,4.7,col)
  text(braking?'BRAKE':'THR',47,31,11,muted,'center',800,0,.85)
  text(Math.round(100*amount)+'%',47,48,22.5,white,'center',900,.1,.87)
- text(p.abs?'ABS':p.tc?'TC':braking?'BRAKE':'GAS',47,64.8,10.7,col,'center',800)
+ text(p.handbrake?'HANDBRAKE':p.abs?'ABS':p.tc?'TC':braking?'BRAKE':'GAS',47,64.8,p.handbrake?8.5:10.7,p.handbrake?'#ff8a4d':col,'center',800)
  polygon([41,76,53,76,47,82],col)
  const led=Math.floor(clamp((p.rpm-1900)/(carSpec.redline-1900),0,1)*16.24)
  for(let i=0;i<15;i++){
@@ -10941,7 +11178,7 @@ function drawRaceHud(){
    box(94+i*11.9,11,9.7,5.8,color)
  }
  text(p.reverse?'R':p.gear+1,119,50,53,p.reverse?red:white,'center',900,.11,.89)
- text('AUTO',118,79.5,12,muted,'center',700)
+ text(driverAid.manual?'MANUAL':'AUTO',118,79.5,driverAid.manual?10:12,driverAid.manual?'#ffd244':muted,'center',700)
  text(Math.round(v*3.6),233,50.8,49.6,white,'right',900,.1,.85,88)
  text('KM/H',272,55.8,11.9,white,'right',800)
  box(161,72.5,37,3,'#545962');box(161,79.5,37,3,'#545962')
@@ -10952,7 +11189,7 @@ function drawRaceHud(){
  const reverse=cos(heading-angle(d))<-.3||p.u<-1.2
  if(recovery>0)note='已重置  +3 秒'
  else if(p.reverse)note=touchDriver?'倒車　油門轉前進':'倒車　按 W 或 ↑ 轉前進'
- else if(held('KeyQ')||analog?.back)note='煞停後倒車'
+ else if(p.shiftHold>0||analog?.back)note='煞停後倒車'
  else if(reverse)note='逆向　按 R 重置'
  else if(v<.75)note=touchDriver?'按油門起步　按住煞車倒車':'W 起步　S 煞車／倒車'
  else if(wall)note='擦牆'
@@ -11002,10 +11239,11 @@ function draw(){
    const forward=new T.Vector3(0,0,-1).applyQuaternion(cars[0].quaternion)
    cam.position.copy(pos).addScaledVector(forward,.835);cam.position.y+=1.213
    aim.copy(cam.position).addScaledVector(forward,10);aim.y-=.68+forward.y*.68
+   if(camLook.yaw||camLook.pitch)turretLook(cam.position,aim,heading,-camLook.yaw,camLook.pitch)
    cam.fov=67+v*.049+zoom+ride.surge*.88
  }else{
    const dist=(view===0?6.95+ride.travel:11.6)*(1-.34*turn),high=view===0?2.35+turn*1.04+ride.raise:3.32+(4.18+turn*1.8)*(1-lowering)
-   let face=camHeading,side=view===2?0:x*lane(d)
+   let face=camHeading+camLook.yaw,side=view===2?0:x*lane(d)
    const back=point(d-dist,side,0),rail=angle(d-dist)
    cam.position.copy(pos);cam.position.x-=sin(face)*dist;cam.position.z+=cos(face)*dist
    const across=(cam.position.x-back.x)*cos(rail)+(cam.position.z-back.z)*sin(rail)+side
@@ -11015,9 +11253,10 @@ function draw(){
    cam.position.y=pos.y+(back.y-pos.y)*.91+high
    aim.copy(pos)
    const gaze=(view===0?6.6:8.6)*(1-.742*turn)
-   const look=face+turn*.53*diff(angle(d+5)-face)
+   const look=camHeading+camLook.yaw+turn*.53*diff(angle(d+5)-camHeading)
    aim.x+=sin(look)*gaze;aim.z-=cos(look)*gaze
    aim.y+=.48+(view===0?ride.tilt:0)+.76*(point(d+gaze*cos(diff(face-angle(d)))).y-pos.y)
+   if(camLook.pitch)orbitPitch(pos,cam.position,aim,face,-camLook.pitch)
    cam.fov=(view===0?53+ride.lens:57+ride.surge*.56)+v*.098+zoom+turn*12
  }
  if(trackShot&&view===0){
@@ -11026,6 +11265,7 @@ function draw(){
   const offset=clamp(x*lane(d)+3.32*(1-turn),-radius,radius)
   cam.position.copy(point(behind,offset,1.23+2.9*turn))
   aim.copy(pos);aim.y+=.73;aim.x+=sin(camHeading)*.42;aim.z-=cos(camHeading)*.42
+  if(camLook.yaw||camLook.pitch)orbitPitch(pos,cam.position,aim,camHeading+camLook.yaw,-camLook.pitch)
   cam.fov=32.6+20*turn+ride.travel*1.8
  }
  if(phys.backView>.002&&view!==1&&view!==3){
@@ -11037,7 +11277,15 @@ function draw(){
   cam.fov+=(68-cam.fov)*phys.backView
  }
  if(comparison)comparison.pose(cam,aim)
- cam.lookAt(aim);cam.updateProjectionMatrix();signalFrame();lightFrame()
+ cam.lookAt(aim);cam.updateProjectionMatrix();
+ const shake=Math.max(hit||0,wall||0)
+ if(shake>0){
+  const q=shake*shake*.075
+  cam.position.x+=Math.sin(t*67)*q
+  cam.position.z+=Math.sin(t*89+1.7)*q*.7
+  cam.position.y+=Math.sin(t*113+3.1)*q*.45
+  cam.rotateZ(Math.sin(t*79+2.2)*shake*shake*.011)
+ }signalFrame();lightFrame()
  if(view===3)driverCell.render()
  if(state==='race'&&launchPending)launchPending=false
  if(state==='ready')return
@@ -11119,12 +11367,12 @@ window.addEventListener('keydown',e=>{
   }else setRaceView(priorView,false)
  }
  if(e.code==='Escape'&&(cleanFrame||trackShot)){if(trackShot)setRaceView(priorView,false);cleanFrame=false;syncFrame()}
-})
+},true)
 // Keep the isolated studio for offline thumbnails and trailer renders.
 
 window.addEventListener('keydown',ev=>{
  if(ev.code==='KeyF'&&!ev.repeat&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){ev.preventDefault();setRaceView(view===3?0:3)}
-})
+},true)
 let old=0
 try{old=+localStorage.getItem('guia73_view')}catch{}
 if(new URLSearchParams(location.search).get('view')==='driver')old=3
@@ -11418,7 +11666,7 @@ function recordKey(){return 'macau26gt3_grid_'+choice.number+'_'+mode+(assist?'a
 function options(){
  solo=mode===2
  modeButtons.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===mode)))
- $('#aids').setAttribute('aria-pressed',String(assist))
+ $('#aids')&&$('#aids').setAttribute('aria-pressed',String(assist))
  best=0;try{best=+localStorage[recordKey()]||0}catch{}
  $('#record').textContent=best?'本模式最佳 '+timeStr(best):'R 重置車輛（加 3 秒）　·　F 駕駛席　·　C 切換視角'
  $('#bestLabel').hidden=!best
@@ -11426,14 +11674,15 @@ function options(){
  $('#launch span').textContent=solo?'開始計時':'開始比賽'
 }
 for(const btn of modeButtons)btn.onclick=()=>{mode=Number(btn.dataset.mode);options();saveGarage()}
-$('#aids').onclick=()=>{assist=!assist;options();saveGarage()}
+function toggleAids(){assist=!assist;options();saveGarage()}
+$('#aids')&&($('#aids').onclick=toggleAids)
 $('#prevMake').onclick=()=>selectMake(carSpec.id-1)
 $('#nextMake').onclick=()=>selectMake(carSpec.id+1)
 $('#launch').onclick=()=>start()
 $('#toGarage').onclick=toPits
 
 $('#resetCar').onclick=recover
-window.addEventListener('keydown',evt=>{if(evt.code==='KeyR'&&!evt.repeat)recover()})
+window.addEventListener('keydown',evt=>{if(evt.code==='KeyR'&&!evt.repeat)recover()},true)
 
 // One selection drives the 3D model, livery, driver, race and collection.
 const shelf=$('#entryCards'),collection=$('#collection')
@@ -11662,7 +11911,7 @@ for(const node of credits.childNodes){
  if(node.nodeType===Node.TEXT_NODE||node.nodeName==='A')$('#mapCredits').append(node.cloneNode(true))
 }
 function openPitPanel(panel,title){
- for(const id of ['pitGuide','pitAbout','chooseView','chooseSky'])$('#'+id).hidden=id!==panel
+ for(const id of ['pitGuide','pitAbout','chooseView','chooseSky','steerPanel'])$('#'+id).hidden=id!==panel
  $('#pitTitle').textContent=title
  pitPanel.showModal()
  pitPanel.scrollTop=0
@@ -11681,6 +11930,39 @@ $('#pitWeather').onclick=()=>{
  items.find(b=>b.dataset.sky===guiaWeather.id).focus()
 }
 $('#guideOpen').onclick=()=>openPitPanel('pitGuide','操作指南')
+/* ===== Keyboard steering settings UI : injected ===== */
+function syncSteerUI(){
+ $('#aidsMaster').value=assist?1:0;$('#aidsMasterOut').textContent=assist?'開':'關'
+ $('#sensRange').value=steerCfg.sens;$('#sensOut').textContent=steerCfg.sens.toFixed(2)
+ $('#retRange').value=steerCfg.returnRate;$('#retOut').textContent=steerCfg.returnRate.toFixed(2)
+ $('#maxRange').value=steerCfg.maxSteer;$('#maxOut').textContent=Math.round(steerCfg.maxSteer*100)+'%'
+ $('#absToggle').value=driverAid.abs?1:0;$('#absOut').textContent=driverAid.abs?'開':'關'
+ $('#tcToggle').value=driverAid.tc?1:0;$('#tcOut').textContent=driverAid.tc?'開':'關'
+ $('#saRange').value=driverAid.steerAssist;$('#saOut').textContent=Math.round(driverAid.steerAssist*100)+'%'
+ $('#stabRange').value=driverAid.stability;$('#stabOut').textContent=Math.round(driverAid.stability*100)+'%'
+ $('#abRange').value=driverAid.autoBrake;$('#abOut').textContent=driverAid.autoBrake<=0?'關閉':Math.round(driverAid.autoBrake*100)+'%'
+ $('#gearToggle').value=driverAid.manual?1:0;$('#gearOut').textContent=driverAid.manual?'手動':'自動'
+ $('#gripRange').value=driverAid.grip;$('#gripOut').textContent=Math.round(driverAid.grip*100)+'%'
+}
+$('#steerOpen').onclick=()=>{syncSteerUI();openPitPanel('steerPanel','駕駛設定')}
+$('#aidsMaster').oninput=e=>{const want=+e.target.value===1;if(assist!==want)toggleAids();$('#aidsMasterOut').textContent=assist?'開':'關'}
+$('#sensRange').oninput=e=>{steerCfg.sens=+e.target.value;$('#sensOut').textContent=steerCfg.sens.toFixed(2);saveSteerCfg()}
+$('#retRange').oninput=e=>{steerCfg.returnRate=+e.target.value;$('#retOut').textContent=steerCfg.returnRate.toFixed(2);saveSteerCfg()}
+$('#maxRange').oninput=e=>{steerCfg.maxSteer=+e.target.value;$('#maxOut').textContent=Math.round(steerCfg.maxSteer*100)+'%';saveSteerCfg()}
+$('#absToggle').oninput=e=>{driverAid.abs=+e.target.value===1;$('#absOut').textContent=driverAid.abs?'開':'關';saveDriverAid()}
+$('#tcToggle').oninput=e=>{driverAid.tc=+e.target.value===1;$('#tcOut').textContent=driverAid.tc?'開':'關';saveDriverAid()}
+$('#saRange').oninput=e=>{driverAid.steerAssist=+e.target.value;$('#saOut').textContent=Math.round(driverAid.steerAssist*100)+'%';saveDriverAid()}
+$('#stabRange').oninput=e=>{driverAid.stability=+e.target.value;$('#stabOut').textContent=Math.round(driverAid.stability*100)+'%';saveDriverAid()}
+$('#abRange').oninput=e=>{driverAid.autoBrake=+e.target.value;$('#abOut').textContent=driverAid.autoBrake<=0?'關閉':Math.round(driverAid.autoBrake*100)+'%';saveDriverAid()}
+$('#gripRange').oninput=e=>{driverAid.grip=+e.target.value;$('#gripOut').textContent=Math.round(driverAid.grip*100)+'%';saveDriverAid()}
+$('#gearToggle').oninput=e=>{driverAid.manual=+e.target.value===1;$('#gearOut').textContent=driverAid.manual?'手動':'自動';prevUpshift=prevDownshift=false;saveDriverAid()}
+$('#steerReset').onclick=()=>{
+ steerCfg.sens=1;steerCfg.returnRate=1;steerCfg.maxSteer=1;saveSteerCfg()
+ if(!assist)toggleAids()
+ driverAid.abs=true;driverAid.tc=true;driverAid.steerAssist=.4;driverAid.stability=.5;driverAid.autoBrake=0;driverAid.manual=false;driverAid.grip=1;saveDriverAid()
+ syncSteerUI()
+}
+/* ===== end steering settings UI ===== */
 $('#aboutOpen').onclick=()=>openPitPanel('pitAbout','賽事資料及署名')
 $('#dismissPit').onclick=()=>pitPanel.close()
 pitPanel.onclick=ev=>{if(ev.target===pitPanel)pitPanel.close()}
