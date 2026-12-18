@@ -25,12 +25,9 @@ const MQ_URLS=[
 ]
 const T_PREFIX='macaugp26/'
 const HB_MS=4000,GUEST_TTL=15000,HOST_TTL=18000,ROSTER_MS=12000
-const MAX_PLAYERS=8,SEND_MS=50,RENDER_DELAY=95,EXTRAPOLATE=.38,TICKS_PER_M=L/6120
+const MAX_PLAYERS=8,SEND_MS=66,RENDER_DELAY=115,EXTRAPOLATE=.32,TICKS_PER_M=L/6120
 const DOTS=['#5ffbe0','#ffd24d','#ff8adf','#9dc2ff','#9fef6a','#ffa25f','#c7a2ff','#7fd7ff']
-const DEFAULT_NAMES=new Set(['车手','車手'])
-const isValidName=s=>{const t=String(s||'').trim().slice(0,10);return t.length>0&&!DEFAULT_NAMES.has(t)}
-const sanitizeName=s=>{const t=String(s||'').trim().slice(0,10);return isValidName(t)?t:''}
-const me={done:false,time:null,ready:false,named:false}
+const me={done:false,time:null,ready:false}
 // Remappable keys (settings panel) - consumed by this add-on and by the
 // guia view-swap handler.
 let __keys={view:'KeyC',board:'Tab',mirror:'KeyM'}
@@ -121,32 +118,7 @@ body.mpRoom #mpBar{display:flex}
 #mpPanel li i{width:8px;height:8px;border-radius:50%;background:#5ffbe0;flex:none}
 #mpPanel li .car{color:#8b99b3;font-size:11px}
 #mpPanel li s.rdy{color:#71fce1;text-decoration:none;margin-left:auto;font-size:11px}
-#mpPanel li s.warn{color:#ff9c5a;text-decoration:none;margin-left:auto;font-size:11px}
-#mpPanel li small{margin-left:auto;color:#8b99b3;font-size:11px}
-#mpRenameBtn{background:none;border:1px solid #3c4a63;border-radius:6px;color:#93a2ba;cursor:pointer;padding:2px 6px;font-size:10.5px;margin-left:4px}
-#mpRenameBtn:hover{border-color:#71fce1;color:#d8fff6}
 #mpStatusSide{min-height:15px;color:#8b99b3;font-size:11px;margin-top:6px}
-#mpStatusSide.err{color:#ff8585}
-#mpNameModal,#mpConfirmModal{position:fixed;inset:0;z-index:48;display:flex;align-items:center;justify-content:center;background:#060a12eb;font:600 14px Arial,"Microsoft JhengHei",sans-serif;color:#f2f5f8}
-#mpNameModal[hidden],#mpConfirmModal[hidden]{display:none!important}
-.mpModalCard{position:relative;width:min(440px,92%);background:#0d141f;border:1px solid #3c4a63;border-radius:12px;padding:18px 22px;box-shadow:0 18px 60px #000c}
-.mpModalCard h3{margin:0 0 6px;font:italic 900 21px Arial;color:#fff}
-.mpModalCard h3 b{color:#71fce1}
-.mpModalCard .sub{color:#93a2ba;font-size:12.5px;margin-bottom:12px;line-height:1.45}
-.mpModalCard input{width:100%;box-sizing:border-box;background:#0a111c;border:1px solid #3c4a63;border-radius:8px;color:#fff;padding:10px 12px;font:bold 15px Arial;letter-spacing:.05em}
-.mpModalCard input:focus{outline:2px solid #71fce1;border-color:#71fce1}
-.mpModalCard .err{min-height:18px;color:#ff8585;font-size:12px;margin-top:7px}
-.mpModalCard .row{display:flex;gap:8px;margin-top:12px}
-.mpModalCard button{flex:1;color:#fff;background:#1a2438;border:1px solid #46536e;border-radius:8px;padding:10px 10px;font-weight:bold;cursor:pointer;font-size:13.5px}
-.mpModalCard button:hover:not(:disabled){border-color:#71fce1}
-.mpModalCard button.gold{background:#ffcc32;border-color:#ffcc32;color:#101828}
-.mpModalCard button.ghost{background:none;border-color:#3c4a63;color:#93a2ba;flex:0 0 auto;padding:10px 14px}
-.mpConfirmBox{background:#111a29;border:1px solid #2c3648;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:12.5px;color:#dfe6ef}
-.mpConfirmList{list-style:none;margin:6px 0 0;padding:0;max-height:180px;overflow:auto}
-.mpConfirmList li{display:flex;align-items:center;justify-content:space-between;padding:5px 8px;border-radius:6px;background:#0c1320;margin-bottom:4px;font-size:12.5px}
-.mpConfirmList li b{color:#bffce9}
-.mpConfirmList li span{color:#8b99b3;font-size:11.5px}
-#launch.mpWait{opacity:.72;filter:saturate(.6)}
 #mpBox label{display:block;color:#a9b4d0;font-size:12px;margin:12px 0 4px}
 #mpCodePop{position:fixed;left:50%;top:16%;transform:translateX(-50%);z-index:50;background:#0a101cf5;
  border:1px solid #ffd24d66;border-radius:14px;padding:18px 26px;text-align:center;box-shadow:0 16px 50px #000c}
@@ -232,36 +204,6 @@ codePop.innerHTML=`
  <div class="big"></div>
  <button id="mpCodePopCopy">📋 複製邀請連結</button>`
 document.body.append(codePop)
-const nameModal=document.createElement('div')
-nameModal.id='mpNameModal';nameModal.hidden=true
-nameModal.innerHTML=`
- <div class="mpModalCard">
-  <h3>請確認<b>車手暱稱</b></h3>
-  <div class="sub">進入房間必須設定專屬暱稱（不可留空或使用「車手」/「车手」）</div>
-  <input id="mpNameConfirmInput" maxlength="10" placeholder="輸入你的暱稱（例如：澳門阿明）">
-  <div class="err" id="mpNameErr"></div>
-  <div class="row">
-   <button class="ghost" id="mpNameLeaveBtn">離開房間</button>
-   <button class="gold" id="mpNameConfirmBtn">確認暱稱</button>
-  </div>
- </div>`
-document.body.append(nameModal)
-
-const confirmModal=document.createElement('div')
-confirmModal.id='mpConfirmModal';confirmModal.hidden=true
-confirmModal.innerHTML=`
- <div class="mpModalCard">
-  <h3>確認<b>開始比賽</b>？</h3>
-  <div class="sub" id="mpConfirmSub">所有人已準備就緒，確認後將全員同步倒數發車。</div>
-  <div class="mpConfirmBox" id="mpConfirmCfg"></div>
-  <ul class="mpConfirmList" id="mpConfirmList"></ul>
-  <div class="row">
-   <button class="ghost" id="mpConfirmCancel">再等等</button>
-   <button class="gold" id="mpConfirmGo">確認發車</button>
-  </div>
- </div>`
-document.body.append(confirmModal)
-
 let codePopT=null
 function showCodePop(code){
  const big=codePop.querySelector('.big');big.textContent=code
@@ -270,103 +212,17 @@ function showCodePop(code){
 }
 const $m=q=>box.querySelector(q)
 const nameInput=$m('#mpName'),codeInput=$m('#mpCode')
-try{nameInput.value=sanitizeName(localStorage.getItem('macauMpName')||'')}catch{}
-nameInput.onchange=()=>{
- const v=sanitizeName(nameInput.value)
- try{localStorage.setItem('macauMpName',v)}catch{}
-}
-const myName=()=>{
- const v=sanitizeName(nameInput.value)
- return v||'未命名'
-}
+try{nameInput.value=localStorage.getItem('macauMpName')||''}catch{}
+nameInput.onchange=()=>{try{localStorage.setItem('macauMpName',nameInput.value.trim())}catch{}}
+const myName=()=>(nameInput.value.trim()||'車手').slice(0,10)
 const fmt=cfg=>(cfg.mode===1?'正賽 16 圈':'快賽 1 圈')+' · AI×'+(cfg.count!=null?cfg.count:17)+' · '+(cfg.bump?'碰撞':'幽靈車')
 
 function showStatus(msg,err){
  const cls=err?'err':'',text=msg||''
  for(const id of ['#mpStatusHome','#mpStatusSide']){
-  const el=document.querySelector(id);if(el){el.className=cls;el.textContent=text}
+  const el=$m(id);if(el){el.className=cls;el.textContent=text}
  }
 }
-function openNameModal(){
- if(!inRoom())return
- const inp=document.getElementById('mpNameConfirmInput')
- const err=document.getElementById('mpNameErr')
- inp.value=sanitizeName(nameInput.value)
- err.textContent=''
- nameModal.hidden=false
- setTimeout(()=>{try{inp.focus();inp.select()}catch{}},30)
-}
-function submitNameConfirm(){
- const inp=document.getElementById('mpNameConfirmInput')
- const err=document.getElementById('mpNameErr')
- const raw=inp.value.trim().slice(0,10)
- if(!raw){err.textContent='請輸入車手暱稱（不可留空）';inp.focus();return}
- if(DEFAULT_NAMES.has(raw)){err.textContent='不能以「'+raw+'」作為名稱，請改用其他暱稱';inp.focus();return}
- nameInput.value=raw
- try{localStorage.setItem('macauMpName',raw)}catch{}
- me.named=true
- if(me.ready)me.ready=false
- const room=mp.room
- if(room){
-  const p=players.get(room.me)
-  if(p){p.name=raw;p.named=true;p.ready=false}
-  if(room.host){mqRoomRefresh(room);broadcastPlayers()}
-  else toHost({t:'rename',name:raw,named:true,ready:false})
- }
- nameModal.hidden=true
- toast('暱稱已確認：'+raw)
- renderRoom()
-}
-document.getElementById('mpNameConfirmBtn').onclick=submitNameConfirm
-document.getElementById('mpNameConfirmInput').onkeydown=e=>{if(e.key==='Enter')submitNameConfirm()}
-document.getElementById('mpNameLeaveBtn').onclick=()=>{nameModal.hidden=true;leaveRoom()}
-
-function allReadyStatus(){
- const guests=[...players.entries()].filter(([,p])=>!p.host)
- const unnamed=[],unready=[]
- for(const [id,p] of players){
-  if(!p.named||!isValidName(p.name))unnamed.push(p.name||'未命名')
-  else if(!p.host&&!p.ready)unready.push(p.name)
- }
- const readyGuests=guests.filter(([,p])=>p.named&&p.ready).length
- return {
-  ok:unnamed.length===0&&unready.length===0,
-  unnamed,unready,
-  readyGuests,
-  totalGuests:guests.length
- }
-}
-function openStartConfirm(){
- const room=mp.room;if(!room||!room.host)return
- if(!me.named){openNameModal();return}
- const st=allReadyStatus()
- if(!st.ok){
-  const parts=[]
-  if(st.unnamed.length)parts.push('未改名：'+st.unnamed.join('、'))
-  if(st.unready.length)parts.push('未準備：'+st.unready.join('、'))
-  const msg='無法開始 — '+parts.join('；')
-  toast(msg,3400);showStatus(msg,true)
-  return
- }
- document.getElementById('mpConfirmSub').textContent=players.size===1
-  ?'目前房間只有你 1 位車手，確定要單人發車嗎？'
-  :'全部 '+players.size+' 位車手已改名並準備就緒，確認後全員同步倒數發車。'
- document.getElementById('mpConfirmCfg').textContent='賽事設定：'+fmt(room.cfg)+' · 天氣：'+(skyPresets.find(s=>s.id===room.cfg.weather)?.full||room.cfg.weather)
- document.getElementById('mpConfirmList').innerHTML=[...players.entries()].map(([id,p])=>{
-  const e=roster.find(q=>q.number===p.num)
-  const car=(e?e.spec.make+' ':'')+number26(p.num)
-  return '<li><b>'+esc(p.name)+(p.host?'（房主）':'')+'</b><span>'+esc(car)+' · ✓ 已準備</span></li>'
- }).join('')
- confirmModal.hidden=false
-}
-document.getElementById('mpConfirmCancel').onclick=()=>{confirmModal.hidden=true}
-document.getElementById('mpConfirmGo').onclick=()=>{
- confirmModal.hidden=true
- const st=allReadyStatus()
- if(!st.ok){toast('有車手狀態已變更，請重新確認',3000);renderRoom();return}
- startBroadcast()
-}
-
 codePop.querySelector('.x').onclick=()=>{codePop.hidden=true}
 codePop.querySelector('#mpCodePopCopy').onclick=()=>{
  if(!mp.room)return
@@ -380,15 +236,8 @@ function segRows(el,items,active,enabled,cb){
 // Right-side launch button doubles as the guest ready toggle.
 function mpLaunchLabel(){
  if(!inRoom()||!inGarage)return
- const btn=$('#launch'),span=$('#launch span');if(!span||!btn)return
- if(isHost()){
-  const st=allReadyStatus()
-  span.textContent=!me.named?'先確認暱稱':st.totalGuests===0?'開始比賽':st.ok?'開始比賽 ('+st.readyGuests+'/'+st.totalGuests+')':'等待準備 ('+st.readyGuests+'/'+st.totalGuests+')'
-  btn.classList.toggle('mpWait',!me.named||!st.ok)
- }else{
-  span.textContent=!me.named?'先確認暱稱':(me.ready?'取消準備':'準備')
-  btn.classList.toggle('mpWait',!me.named)
- }
+ const span=$('#launch span');if(!span)return
+ span.textContent=isHost()?'開始比賽':(me.ready?'取消準備':'準備')
 }
 function syncFormatLock(){
  const f=$('#format');if(!f)return
@@ -402,7 +251,7 @@ function showRoomUI(){
  document.body.classList.add('mpRoom')
  const circuit=document.querySelector('.circuit')
  if(circuit&&bar.parentElement!==circuit)circuit.append(bar)
- if(mp.room&&mp.room.host&&!racing()&&me.named)showCodePop(mp.room.code)
+ if(mp.room&&mp.room.host&&!racing())showCodePop(mp.room.code)
  mpLaunchLabel();syncFormatLock()
 }
 function hideRoomUI(){
@@ -414,7 +263,7 @@ function hideRoomUI(){
 function openLobby(){
  box.hidden=false
  lockButtons(false)
- showStatus('揀好角色：房主開房，玩家輸入房號加入（進房後須確認暱稱）')
+ showStatus('揀好角色：房主開房，玩家輸入房號加入')
 }
 function closeDialog(){box.hidden=true}
 $m('#mpClose').onclick=closeDialog
@@ -425,16 +274,13 @@ function renderRoom(){
  document.body.classList.toggle('mpRoom',inGarage)
  const hostOpen=room.host
  document.getElementById('mpRoomCode').textContent=room.code
- // roster with name-confirmed & ready badges
+ // roster with ready badges
  const rows=[...players.entries()].map(([id,p])=>{
   const e=roster.find(q=>q.number===p.num)
-  const tail=!p.named?'<s class="warn">未改名</s>':p.host?'<s class="rdy">房主</s>':p.ready?'<s class="rdy">✓ 準備</s>':p.done?'<small>完成</small>':'<small>揀車中</small>'
-  const renameBtn=id===room.me?'<button id="mpRenameBtn" title="修改暱稱">改名</button>':''
-  return '<li><i></i><b>'+esc(p.name)+(id===room.me?'（你）':'')+'</b>'+renameBtn+'<span class="car">'+esc((e?e.spec.make+' ':'')+number26(p.num))+'</span>'+tail+'</li>'
+  const tail=p.ready?'<s class="rdy">✓ 準備</s>':p.done?'<small>完成</small>':'<small>揀車中</small>'
+  return '<li><i></i><b>'+esc(p.name)+(id===room.me?'（你）':'')+'</b><span class="car">'+esc((e?e.spec.make+' ':'')+number26(p.num))+'</span>'+tail+'</li>'
  })
  document.getElementById('mpList').innerHTML=rows.join('')
- const rBtn=document.getElementById('mpRenameBtn')
- if(rBtn)rBtn.onclick=()=>openNameModal()
  // host settings strip (guests see values, disabled)
  segRows(document.getElementById('mpFmt'),['快賽','正賽'],room.cfg.mode,hostOpen,i=>{mode=i;options();syncCfg();renderRoom()})
  const cnt=document.getElementById('mpCnt')
@@ -448,16 +294,9 @@ function renderRoom(){
  segRows(document.getElementById('mpWx'),skyPresets.map(s=>s.full),skyPresets.findIndex(s=>s.id===room.cfg.weather),hostOpen,i=>{setGuiaWeather(skyPresets[i].id);syncCfg();renderRoom()})
  segRows(document.getElementById('mpBumpRow'),['幽靈','碰撞'],room.cfg.bump?1:0,hostOpen,i=>{room.cfg.bump=i===1;syncCfg();renderRoom()})
  showRoomUI()
- const st=allReadyStatus()
- if(!me.named)showStatus('請先確認專屬暱稱（不能為「車手」）',true)
- else if(!hostOpen)showStatus(me.ready?'已準備，等房主確認發車…':'揀好車之後按右下角「準備」')
- else if(racing())showStatus('比賽進行中')
- else if(!st.ok){
-  const need=[]
-  if(st.unnamed.length)need.push('未改名:'+st.unnamed.join('、'))
-  if(st.unready.length)need.push('未準備:'+st.unready.join('、'))
-  showStatus('等待全體就緒（'+need.join(' · ')+'）')
- }else showStatus(st.totalGuests===0?'設定完成，可按右下角「開始比賽」':'全員已準備（'+st.readyGuests+'/'+st.totalGuests+'）· 按右下角開始')
+ const rdy=[...players.values()].filter(p=>p.ready).length
+ if(!hostOpen)showStatus(me.ready?'已準備，等房主開始…':'揀好車之後按右下角「準備」')
+ else showStatus(racing()?'上一場結束，可以再賽':rdy>0?rdy+'/'+players.size+' 人準備 · 按右下角開始':'設定完成，按右下角開始（'+fmt(room.cfg)+'）')
 }
 $m('#mpHostBtn').onclick=()=>{nameInput.onchange();createRoom()}
 $m('#mpGuestBtn').onclick=()=>{$m('#mpJoinRow').hidden=false;$m('#mpHostBtn').disabled=$m('#mpGuestBtn').disabled=true;showStatus('輸入房主俾你嘅 6 位數字房號')}
@@ -583,8 +422,7 @@ function mqOpen(room,urls){
    room.reconnects=0
    client.subscribe(T_PREFIX+room.code+'/#')
    done(()=>ok(client))
-   if(room.host)mqRoomRefresh(room) // re-arm the retained snapshot (covers broker restarts)
-   else toHost({t:'hi',name:myName(),num:choice.number,named:me.named,ready:me.ready})
+   mqRoomRefresh(room) // re-arm the retained snapshot (covers broker restarts)
   })
   client.on('message',(topic,payload)=>{
    if(mp.room!==room)return
@@ -619,14 +457,14 @@ function mqOpen(room,urls){
   }
  })
 }
-const pub=(tail,msg,retain,qos=0)=>{
+const pub=(tail,msg,retain)=>{
  const r=mp.room;if(!r||!r.mq)return
- try{r.mq.publish(T_PREFIX+r.code+'/'+tail,msg===''?'':JSON.stringify(msg),{qos,retain:!!retain})}catch(e){}
+ try{r.mq.publish(T_PREFIX+r.code+'/'+tail,msg===''?'':JSON.stringify(msg),{qos:0,retain:!!retain})}catch(e){}
 }
-const pubLobby=(msg,retain,qos=0)=>{const r=mp.room;if(!r)return;msg.id=r.me;pub('lobby',msg,retain,qos)}
+const pubLobby=(msg,retain)=>{const r=mp.room;if(!r)return;msg.id=r.me;pub('lobby',msg,retain)}
 const pubData=msg=>pub('relay/'+(mp.room?mp.room.me:'x'),msg)
-function broadcast(msg,qos=0){pubLobby(msg,false,qos)}
-function toHost(msg,qos=0){const r=mp.room;if(r)pubLobby(Object.assign({to:r.hostId},msg),false,qos)}
+function broadcast(msg){pubLobby(msg)}
+function toHost(msg){const r=mp.room;if(r)pubLobby(Object.assign({to:r.hostId},msg))}
 // Retained room snapshot: joining shows the lobby even before any handshake.
 function mqRoomRefresh(room){
  if(!room||!room.host)return
@@ -658,19 +496,17 @@ function createRoom(){
  showStatus('連接 MQTT 伺服器…')
  lockButtons(true)
  loadMqtt().then(()=>{
-  me.named=false;me.ready=false;me.done=false;me.time=null
   const room=mp.room={code:genCode(),host:true,me:newId(),hostId:null,order:[],lastHost:now(),
    cfg:{count:17,bump:true,mode,weather:guiaWeather.id}}
   room.hostId=room.me
   players.clear()
-  players.set(room.me,{name:myName(),named:false,ready:false,num:choice.number,host:true,latest:null,buf:[],done:false,time:null,seen:now()})
+  players.set(room.me,{name:myName(),num:choice.number,host:true,latest:null,buf:[],done:false,time:null,seen:now()})
   room.order=[room.me]
   return mqOpen(room).then(()=>{
-   lockButtons(false);showStatus('房間已開 · 請先確認車手暱稱')
+   lockButtons(false);showStatus('房間已開 · 等待車手加入')
    mqRoomRefresh(room)
    hostWatch(room)
    renderRoom()
-   openNameModal()
   })
  }).catch(e=>failRoom(e.message))
 }
@@ -689,7 +525,6 @@ function joinRoom(code){
  showStatus('連接 MQTT 伺服器…')
  lockButtons(true)
  loadMqtt().then(()=>{
-  me.named=false;me.ready=false;me.done=false;me.time=null
   const room=mp.room={code,host:false,me:newId(),hostId:null,order:[],cfg:null,lastHost:now()}
   return mqOpen(room).then(()=>{
    room.stall=setTimeout(()=>{
@@ -697,7 +532,7 @@ function joinRoom(code){
      failRoom('25 秒都未搵到房間 '+code+'。可能房號打錯，或者房主已離開遊戲頁面 — 請房主開返房間，或重新出邀請連結再試。')
    },25000)
    guestWatch(room)
-   toHost({t:'hi',name:myName(),num:choice.number,named:false,ready:false})
+   toHost({t:'hi',name:myName(),num:choice.number})
   })
  }).catch(e=>failRoom(e.message))
 }
@@ -723,12 +558,10 @@ function leaveRoom(){
 }
 function teardown(){
  const room=mp.room
- nameModal.hidden=true;confirmModal.hidden=true
  if(room){
   if(room.stall)clearTimeout(room.stall)
   if(room.hbTimer)clearInterval(room.hbTimer)
   if(room.hostWatch)clearInterval(room.hostWatch)
-  if(room.startRetry)clearInterval(room.startRetry)
   if(room.mq){
    if(room.host){try{room.mq.publish(T_PREFIX+room.code+'/lobby','',{retain:true})}catch(e){}try{pubLobby({t:'closed'})}catch(e){}}
    else{try{pubLobby({t:'bye'})}catch(e){}}
@@ -737,7 +570,6 @@ function teardown(){
  }
  for(const p of players.values())if(p.group)scene.remove(p.group)
  players.clear();mp.room=null;mp.live=false
- me.named=false;me.ready=false
 }
 addEventListener('beforeunload',()=>{
  const r=mp.room;if(!r||!r.mq)return
@@ -752,44 +584,25 @@ function hostOnMsg(msg){
  switch(msg.t){
   case 'hi':{
    if(players.size>=MAX_PLAYERS){pubLobby(Object.assign({t:'full',to:id}));return}
-   const isNew=!players.has(id)
-   const p=players.get(id)||{latest:null,buf:[],group:null,gnum:0,sprite:null,done:false,time:null,ready:false,named:false}
-   const rawName=String(msg.name||'').trim().slice(0,10)
-   p.named=!!msg.named&&isValidName(rawName)
-   p.name=p.named?rawName:(rawName&&!DEFAULT_NAMES.has(rawName)?rawName:'未命名')
-   p.ready=p.named&&!!msg.ready
-   p.num=Number(msg.num)||choice.number;p.host=false;p.seen=now()
+   const p=players.get(id)||{latest:null,buf:[],group:null,gnum:0,sprite:null,done:false,time:null}
+   p.name=String(msg.name||'車手').slice(0,10);p.num=Number(msg.num)||choice.number;p.host=false;p.seen=now()
    players.set(id,p)
    if(!room.order.includes(id))room.order.push(id)
    mqRoomRefresh(room)
-   if(isNew)toast((p.named?p.name:'新車手')+' 加入咗房間')
+   toast(p.name+' 加入咗房間')
    renderRoom()
-   break}
-  case 'rename':{
-   const p=players.get(id);if(!p)break
-   const rawName=String(msg.name||'').trim().slice(0,10)
-   if(!isValidName(rawName))break
-   p.name=rawName;p.named=true;p.ready=!!msg.ready;p.seen=now()
-   mqRoomRefresh(room);broadcastPlayers();renderRoom()
    break}
   case 'st':
    applyState(msg);break
   case 'car':{
    const p=players.get(id);if(!p)break
-   const nextNum=Number(msg.num)||p.num
-   if(nextNum!==p.num)p.ready=false
-   p.num=nextNum;p.seen=now()
+   p.num=Number(msg.num)||p.num;p.seen=now()
    mqRoomRefresh(room)
    if(p.group&&p.gnum!==p.num){scene.remove(p.group);p.group=null}
    renderRoom();break}
-  case 'ready':{
-   const p=players.get(id);if(!p)break
-   if(!p.named||!isValidName(p.name))p.ready=false
-   else p.ready=!!msg.v
+  case 'restart':if(state!=='race')startBroadcast();break
+  case 'ready':{const p=players.get(id);if(p){p.ready=!!msg.v}
    broadcastPlayers();renderRoom();break}
-  case 'start_ack':{
-   if(room.startAcks&&msg.raceId===room.activeRaceId)room.startAcks.add(id)
-   break}
   case 'hb':if(msg.ping!=null)pubLobby(Object.assign({t:'pong',to:id,t0:msg.ping,th:now()}));break
   case 'done':{const p=players.get(id);if(p){p.done=true;p.time=msg.time}
    mp.room.raceOver=true
@@ -817,26 +630,24 @@ function guestOnMsg(msg){
    if(room.stall)clearTimeout(room.stall)
    for(const q of msg.list||[]){
     const p=players.get(q.id)||{latest:null,buf:[],group:null,gnum:0,sprite:null}
-    Object.assign(p,{name:q.name,named:!!q.named,num:q.num,host:q.host,done:q.done,time:q.time,ready:!!q.ready})
+    Object.assign(p,{name:q.name,num:q.num,host:q.host,done:q.done,time:q.time,ready:!!q.ready})
     players.set(q.id,p)
    }
    for(const id of [...players.keys()])if(!(msg.list||[]).some(q=>q.id===id)){const p=players.get(id);if(p&&p.group)scene.remove(p.group);players.delete(id)}
    if(msg.cfg.weather&&msg.cfg.weather!==guiaWeather.id)setGuiaWeather(msg.cfg.weather)
    mode=msg.cfg.mode;options()
-   lockButtons(false);showStatus(me.named?'已加入房間 '+room.code:'已加入房間 '+room.code+' · 請先確認暱稱',!me.named)
+   lockButtons(false);showStatus('已加入房間 '+room.code)
    // Retained snapshots keep flowing: re-handshake until the host lists us.
-   if(!(msg.list||[]).some(q=>q.id===room.me))toHost({t:'hi',name:myName(),num:choice.number,named:me.named,ready:me.ready})
+   if(!(msg.list||[]).some(q=>q.id===room.me))toHost({t:'hi',name:myName(),num:choice.number})
    // Rapid clock sampling right after joining, so a quick start is still aligned.
-   for(const wait of [0,700,1400])setTimeout(()=>{if(mp.room===room)pubLobby({t:'hb',ping:now()})},wait)
-   renderRoom()
-   if(!me.named&&nameModal.hidden&&inGarage)openNameModal()
-   break}
+   for(const wait of [0,800,1600])setTimeout(()=>{if(mp.room===room)pubLobby({t:'hb',ping:now()})},wait)
+   renderRoom();break}
   case 'players':{
    room.order=(msg.order||[]).slice()
    room.lastHost=now()
    for(const q of msg.list||[]){
     const p=players.get(q.id)||{latest:null,buf:[],group:null,gnum:0,sprite:null}
-    Object.assign(p,{name:q.name,named:!!q.named,num:q.num,host:q.host,done:q.done,time:q.time,ready:!!q.ready})
+    Object.assign(p,{name:q.name,num:q.num,host:q.host,done:q.done,time:q.time,ready:!!q.ready})
     players.set(q.id,p)
     if(p.group&&p.gnum!==q.num){scene.remove(p.group);p.group=null}
    }
@@ -846,7 +657,6 @@ function guestOnMsg(msg){
    room.cfg=msg.cfg
    room.lastHost=now()
    if(msg.cfg.weather&&msg.cfg.weather!==guiaWeather.id)setGuiaWeather(msg.cfg.weather)
-   mode=msg.cfg.mode;options()
    renderRoom();break}
   case 'st':applyState(msg);break
   case 'pong':{
@@ -870,23 +680,18 @@ function guestOnMsg(msg){
 // ---------- shared sends ----------
 // The start message names a host-clock lights-out moment. Guests translate it
 // through their measured clock offset; if no offset is known yet we give the
-// next pong up to 700ms to land — applying late is fine, the formula
+// next pong up to a second to land — applying late is fine, the formula
 // absorbs the wait because the target moment is absolute.
 function scheduleStart(msg){
  const room=mp.room;if(!room)return
- if(msg.raceId&&room.startedRaceId===msg.raceId)return
- if(msg.raceId){
-  room.startedRaceId=msg.raceId
-  toHost({t:'start_ack',raceId:msg.raceId},1)
- }
  room.pending={cfg:msg.cfg,tGo:msg.tGo}
  if(!room.clock&&!room.pingSent){room.pingSent=now();pubLobby({t:'hb',ping:now()})}
  applyStart()
- setTimeout(()=>applyStart(),750)
+ setTimeout(()=>applyStart(),1100)
 }
 function applyStart(){
  const room=mp.room;if(!room||!room.pending)return
- if(!room.clock&&room.pingSent&&now()-room.pingSent<700)return
+ if(!room.clock&&room.pingSent&&now()-room.pingSent<1000)return
  const off=room.clock?room.clock.off:0
  const delay=Math.max(.3,Math.min(6,(room.pending.tGo-(now()+off))/1000))
  const cfg=room.pending.cfg
@@ -894,7 +699,7 @@ function applyStart(){
  startMpRace(cfg,delay)
 }
 function playersSnapshot(){
- return [...players.entries()].map(([pid,q])=>({id:pid,name:q.name,named:!!q.named,num:q.num,host:q.host,done:q.done,time:q.time,ready:!!q.ready}))
+ return [...players.entries()].map(([pid,q])=>({id:pid,name:q.name,num:q.num,host:q.host,done:q.done,time:q.time,ready:!!q.ready}))
 }
 function broadcastPlayers(except){const room=mp.room;if(room)broadcast({t:'players',order:room.order,list:playersSnapshot()},except)}
 function syncCfg(){
@@ -905,22 +710,11 @@ function syncCfg(){
 function startBroadcast(){
  const room=mp.room;if(!room||!room.host)return
  room.cfg.mode=mode;room.cfg.weather=guiaWeather.id
- const raceId=newId(),tGo=now()+3400
- room.activeRaceId=raceId
- room.startAcks=new Set([room.me])
- if(room.startRetry)clearInterval(room.startRetry)
- const payload={t:'start',raceId,cfg:room.cfg,tGo}
- pubLobby(payload,false,1)
- let tries=0
- room.startRetry=setInterval(()=>{
-  if(mp.room!==room||room.activeRaceId!==raceId||++tries>3){
-   clearInterval(room.startRetry);room.startRetry=null;return
-  }
-  const pendingGuests=[...players.keys()].filter(id=>id!==room.me&&!room.startAcks.has(id))
-  if(!pendingGuests.length){clearInterval(room.startRetry);room.startRetry=null;return}
-  for(const gid of pendingGuests)pubLobby(Object.assign({to:gid},payload),false,1)
- },400)
- startMpRace(room.cfg,3.4)
+ // Everyone's countdown ends on the same absolute moment (host clock tGo);
+ // guests convert it through their measured clock offset.
+ const tGo=now()+3200
+ pubLobby({t:'start',cfg:room.cfg,tGo})
+ startMpRace(room.cfg,3.2)
 }
 
 // ---------- race lifecycle ----------
@@ -1006,22 +800,14 @@ function sendState(force){
  if(!force&&tnow-lastSent<SEND_MS)return
  lastSent=tnow
  const msg={t:'st',id:meId(),s:[d.toFixed(2),x.toFixed(3),heading.toFixed(4),phys.u.toFixed(2),
-  phys.brake.toFixed(2),phys.reverse?1:0,boosting?1:0,lapIndex,Math.round(tnow)]}
+  phys.brake.toFixed(2),phys.reverse?1:0,boosting?1:0,lapIndex]}
  pubData(msg)
 }
 function applyState(msg){
  const p=players.get(msg.id)
  if(!p||!msg.s)return
- const s=msg.s,arrival=now(),ts=+s[8]||0
- let rt=arrival
- if(p.lastTs&&ts>p.lastTs&&p.latest){
-  const dtSender=ts-p.lastTs
-  const est=p.latest.rt+dtSender
-  rt=Math.max(p.latest.rt+8,est*.85+arrival*.15)
-  if(Math.abs(rt-arrival)>180)rt=arrival
- }
- p.lastTs=ts
- p.latest={d:+s[0],x:+s[1],h:+s[2],u:+s[3],b:+s[4],r:s[5],boost:s[6],lap:s[7],rt}
+ const s=msg.s
+ p.latest={d:+s[0],x:+s[1],h:+s[2],u:+s[3],b:+s[4],r:s[5],boost:s[6],lap:s[7],rt:now()}
  p.buf.push(p.latest)
  if(p.buf.length>48)p.buf.splice(0,p.buf.length-48)
 }
@@ -1033,23 +819,15 @@ function interpolate(p){
  if(n<2||target>=buf[n-1].rt){
   const last=buf[n-1],age=(target-last.rt)/1000
   if(age>0){
-   if(age>EXTRAPOLATE)return {d:last.d,x:last.x,h:last.h,u:last.u,b:last.b,r:last.r,boost:last.boost,lap:last.lap,stale:age>.55}
-   const slip=sin(last.h-angle(last.d))*last.u*age/Math.max(1,lane(last.d))
-   return {d:last.d+last.u*age*TICKS_PER_M,x:clamp(last.x+slip,-1,1),h:last.h,u:last.u,b:last.b,r:last.r,boost:last.boost,lap:last.lap,stale:false}
+   if(age>.45)return {d:last.d,x:last.x,h:last.h,u:last.u,b:last.b,r:last.r,lap:last.lap,stale:true}
+   return {d:last.d+last.u*age*TICKS_PER_M,x:last.x,h:last.h,u:last.u,b:last.b,r:last.r,lap:last.lap,stale:false}
   }
-  return {d:last.d,x:last.x,h:last.h,u:last.u,b:last.b,r:last.r,boost:last.boost,lap:last.lap,stale:false}
+  return {d:last.d,x:last.x,h:last.h,u:last.u,b:last.b,r:last.r,lap:last.lap,stale:false}
  }
  let i=n-2
  while(i>0&&buf[i].rt>target)i--
  const a=buf[i],b=buf[i+1],f=clamp((target-a.rt)/Math.max(1,b.rt-a.rt),0,1)
- return {
-  d:a.d+nearGap(b.d-a.d)*f,
-  x:a.x+(b.x-a.x)*f,
-  h:a.h+diff(b.h-a.h)*f,
-  u:a.u+(b.u-a.u)*f,
-  b:a.b+(b.b-a.b)*f,
-  r:b.r,boost:b.boost,lap:b.lap,stale:false
- }
+ return {d:a.d+nearGap(b.d-a.d)*f,x:a.x+(b.x-a.x)*f,h:a.h+diff(b.h-a.h)*f,u:b.u,b:b.b,r:b.r,lap:b.lap,stale:false}
 }
 
 // ---------- remote car placement (inside the WebGL render) ----------
@@ -1068,8 +846,7 @@ function placeRemotes(){
   const pitch=Math.atan(slope*cos(rel)),gradeRoll=Math.atan(-slope*sin(rel)*cos(pitch))
   p.group.position.copy(point(z,x*lane(z),.012))
   p.group.rotation.set(pitch,-s.h,gradeRoll,'YXZ')
-  const steer=clamp(Math.atan(axle*curvature[idx(z)])+diff(s.h-angle(z))*.45,-.55,.55)
-  rollCar(p.group,steer,metresAt(z)/R,false,0,0,0)
+  rollCar(p.group,Math.atan(axle*curvature[idx(z)]),metresAt(z)/R,false,0,0,0)
   coach73.present(p.group,1,{x},z)
   p.group.brakes.color.setHex(s.b>.05?0xff7870:0xe90e27)
   p.group.reverseLight.color.set(s.r?0xf4fcff:0x252629)
@@ -1078,49 +855,31 @@ function placeRemotes(){
 
 // ---------- human-vs-human contact (local side only, like contactBot) ----------
 function humanCollisions(){
- const room=mp.room;if(!room||!room.cfg.bump||startLights||launchPending||recovery>0)return
- const clearance=4.6,latLimit=2.05
- const bound=(half(d)-GuiaPhysicsConfig.wall.safety)/lane(d)
+ const room=mp.room;if(!room||!room.cfg.bump)return
  for(const [id,p] of players){
-  if(id===room.me||p.done)continue
+  if(id===room.me)continue
   const s=p.interp
-  if(!s||s.stale||now()-p.latest.rt>600)continue
+  if(!s||now()-p.latest.rt>600)continue
   const gap=nearGap(s.d-d),sep=(x-s.x)*lane(d)
-  if(Math.abs(gap)>=clearance||Math.abs(sep)>=latLimit)continue
+  if(Math.abs(gap)>=4.6||Math.abs(sep)>=2.05)continue
   const rel=heading-angle(d),co=cos(rel),si=sin(rel),pp=phys
   let ahead=pp.u*co-pp.w*si,across=pp.u*si+pp.w*co
   const theirs=s.u*cos(diff(s.h-heading))
-  if(Math.abs(gap)>clearance-.85){
-   if(gap>0){ // my nose into their tail
-    const closing=ahead-theirs
-    if(closing>0){
-     ahead-=.6*closing
-     if(closing>2.4){
-      hit=Math.max(hit,clamp(.32+closing*.14,.32,.92))
-      if(typeof impactTone==='function')impactTone(clamp(closing*.15,.07,1))
-     }
-    }
-    d=Math.min(d,d+gap-clearance)
-   }else{ // their nose into my tail: I get shoved forward
-    const closing=theirs-ahead
-    if(closing>.3){
-     ahead+=.48*closing
-     if(closing>2.6){
-      hit=Math.max(hit,clamp(.28+closing*.12,.28,.8))
-      if(typeof impactTone==='function')impactTone(clamp(closing*.12,.07,.85))
-     }
-    }
-    d=Math.max(d,d+gap+clearance)
-   }
-  }else if(Math.abs(sep)<latLimit){ // side-by-side contact: lateral push only
+  if(gap>0){ // my nose into their tail
+   const closing=ahead-theirs
+   if(closing>0){ahead-=.6*closing;if(closing>2.6)hit=.66}
+   d=Math.min(d,d+gap-4.6)
+  }else if(gap<0){ // their nose into my tail: I get shoved forward
+   const closing=theirs-ahead
+   if(closing>.3)ahead+=.48*closing
+   d=Math.max(d,d+gap+4.6)
+  }
+  if(Math.abs(sep)<2.05){
    const sign=Math.sign(sep)||1
-   x=clamp(s.x+sign*latLimit/lane(d),-bound,bound)
+   x=clamp(s.x+sign*2.05/lane(d),-1,1)
    if(across*sign<0){
-    if(Math.abs(across)>.92){
-     hit=Math.max(hit,clamp(.28+Math.abs(across)*.28,.28,.88))
-     if(typeof impactTone==='function')impactTone(clamp(Math.abs(across)*.18,.07,.9))
-    }
-    pp.r+=clamp(-across*gap*.035,-.28,.28);across*=-.12
+    if(Math.abs(across)>.95)hit=Math.max(hit,.5)
+    pp.r+=clamp(-across*gap*.05,-.4,.4);across*=-.16
    }
   }
   pp.u=ahead*co+across*si;pp.w=-ahead*si+across*co
@@ -1335,17 +1094,16 @@ start=()=>{
  if(state==='pause'||!inRoom())return origStart()
  // In the garage-with-room the launch button changes meaning per role.
  if(inGarage){
-  if(!me.named){openNameModal();return}
-  if(isHost()){if(state!=='race')openStartConfirm();return}
+  if(isHost()){if(state!=='race')startBroadcast();return}
   me.ready=!me.ready
-  toHost({t:'ready',v:me.ready},1)
+  toHost({t:'ready',v:me.ready})
   mpLaunchLabel()
-  toast(me.ready?'已準備，等房主確認發車':'已取消準備')
+  toast(me.ready?'已準備，等房主開始':'已取消準備')
   return
  }
  if(state==='done'&&mp.room.raceOver){
-  toPits()
-  toast('已返回車庫房間，請重新準備')
+  if(isHost())startBroadcast()
+  else{toHost({t:'restart'});toast('已通知房主開始')}
   return
  }
  origStart()
@@ -1354,10 +1112,7 @@ toPits=()=>{
  origToPits()
  mp.live=false
  for(const p of players.values())if(p.group){scene.remove(p.group);p.group=null}
- if(inRoom()){
-  renderRoom()
-  if(!me.named)openNameModal()
- }
+ if(inRoom())renderRoom()
 }
 weatherChange=step=>guardWeather(step)
 showSelection=e=>{
@@ -1367,14 +1122,7 @@ showSelection=e=>{
   const p=players.get(meId())
   if(p)p.num=choice.number
   broadcastPlayers()
- }else{
-  if(me.ready){
-   me.ready=false
-   toHost({t:'ready',v:false},1)
-   toast('已更換車輛，請重新點擊「準備」')
-  }
-  toHost({t:'car',num:choice.number})
- }
+ }else toHost({t:'car',num:choice.number})
  renderRoom()
 }
 const origOptions=options
@@ -1386,6 +1134,6 @@ $('#toGarage').onclick=()=>toPits()
 const roomParam=(new URLSearchParams(location.search).get('room')||'').trim()
 if(/^[0-9]{4,8}$/.test(roomParam)){
  // Invited via ?room=CODE — wait for the garage to settle, then join.
- setTimeout(()=>{openLobby();$m('#mpJoinRow').hidden=false;codeInput.value=roomParam.toUpperCase();joinRoom(roomParam.toUpperCase())},600)
+ setTimeout(()=>{openLobby();codeInput.value=roomParam.toUpperCase();joinRoom(roomParam.toUpperCase())},600)
 }
 })()

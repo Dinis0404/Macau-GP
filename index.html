@@ -880,11 +880,11 @@ body.touchDriver:not(.inpits) footer button{flex-shrink:1}
     document.body.append(script)
    })
   }
-  await new Promise(ok=>{
+  {
     const mp=document.createElement('script')
     mp.src='assets/macau-mp-r5.js';mp.onload=ok;mp.onerror=ok
     document.body.append(mp)
-  })
+  }
 
   delete window.guiaData73
   document.querySelector('main').removeAttribute('inert')
