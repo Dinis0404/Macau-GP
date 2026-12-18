@@ -98,10 +98,6 @@ body.mpRoom #mpBar{display:flex}
 #mpSetCard{position:relative;width:min(430px,94%);background:#0d141f;border:1px solid #3c4a63;border-radius:12px;padding:18px 22px;box-shadow:0 16px 50px #000c}
 #mpSetCard h3{margin:0 0 6px;font:italic 900 22px Arial}
 #mpSetHint{min-height:16px;color:#71fce1;font-size:12px;margin-top:8px}
-body.mpRoom #garage .setup{grid-template-columns:1fr 27%!important;grid-template-areas:"modes launch" "actions launch"!important}
-body.mpRoom #garage .circuit{grid-area:auto!important;grid-column:1/3!important;grid-row:1/3!important;align-self:center!important;display:flex!important;align-items:center!important;flex-wrap:wrap!important;gap:12px 18px!important;padding:12px 22px!important;white-space:normal!important}
-body.mpRoom #garage .circuit>*:not(#mpBar){display:none!important}
-body.mpRoom #garage .modeBlock{display:none!important}
 #mpPanel{position:fixed;left:14px;top:104px;z-index:35;display:none;flex-direction:column;background:#0a101cd8;border:1px solid #2c3648;border-radius:10px;padding:10px 12px;width:242px;font:600 13px Arial,"Microsoft JhengHei",sans-serif}
 #mpPanel.on{display:flex}
 #mpPanel .mpHead2{display:flex;align-items:center;justify-content:space-between;gap:6px}
@@ -188,7 +184,6 @@ document.body.append(box)
 const bar=document.createElement('div')
 bar.id='mpBar';bar.hidden=true
 bar.innerHTML=`
- <b class="mpTrk">東望洋賽道 · 6.12 km</b>
  <span class="mpSeg" id="mpFmt"></span>
  <span class="mpSeg" id="mpCnt"></span>
  <span class="mpSeg" id="mpWx"></span>
@@ -254,20 +249,8 @@ function showRoomUI(){
  bar.classList.add('on');panel.classList.add('on')
  box.hidden=true
  document.body.classList.add('mpRoom')
- // Hide the original circuit-card content with INLINE styles — bulletproof
- // against stylesheet specificity and stale cached sheets.
- try{
-  const circuit=document.querySelector('.circuit')
-  if(circuit){
-   if(bar.parentElement!==circuit)circuit.append(bar)
-   for(const el of circuit.children)if(el!==bar){el.dataset.mpD=el.style.display||'';el.style.display='none'}
-   if(circuit.dataset.mpPad===undefined){circuit.dataset.mpPad=circuit.style.padding||'';circuit.dataset.mpGap=circuit.style.gap||'';circuit.dataset.mpCols=circuit.style.gridColumn||'';circuit.dataset.mpRow=circuit.style.gridRow||''}
-   circuit.style.padding='12px 22px';circuit.style.gap='12px 18px'
-   circuit.style.gridColumn='1 / 3';circuit.style.gridRow='1 / 3'
-  }
-  const mb=document.querySelector('.modeBlock')
-  if(mb){if(mb.dataset.mpD===undefined)mb.dataset.mpD=mb.style.display||'';mb.style.display='none'}
- }catch(e){}
+ const circuit=document.querySelector('.circuit')
+ if(circuit&&bar.parentElement!==circuit)circuit.append(bar)
  if(mp.room&&mp.room.host&&!racing())showCodePop(mp.room.code)
  mpLaunchLabel();syncFormatLock()
 }
@@ -275,17 +258,6 @@ function hideRoomUI(){
  bar.hidden=panel.hidden=true
  bar.classList.remove('on');panel.classList.remove('on')
  document.body.classList.remove('mpRoom')
- try{
-  const circuit=document.querySelector('.circuit')
-  if(circuit){
-   for(const el of circuit.children)if(el!==bar&&el.dataset.mpD!==undefined){el.style.display=el.dataset.mpD;delete el.dataset.mpD}
-   circuit.style.padding=circuit.dataset.mpPad||'';circuit.style.gap=circuit.dataset.mpGap||''
-   circuit.style.gridColumn=circuit.dataset.mpCols||'';circuit.style.gridRow=circuit.dataset.mpRow||''
-   delete circuit.dataset.mpPad;delete circuit.dataset.mpGap;delete circuit.dataset.mpCols;delete circuit.dataset.mpRow
-  }
-  const mb=document.querySelector('.modeBlock')
-  if(mb&&mb.dataset.mpD!==undefined){mb.style.display=mb.dataset.mpD;delete mb.dataset.mpD}
- }catch(e){}
  syncFormatLock()
 }
 function openLobby(){
