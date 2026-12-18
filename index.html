@@ -840,14 +840,38 @@ body.touchDriver:not(.inpits) footer button{flex-shrink:1}
   if(window.prepareGuiaSurfaces&&!matchMedia('(pointer:coarse), (hover:none)').matches){
    window.guiaSurfaces=await window.prepareGuiaSurfaces(THREE)
   }
-  const scripts=[
-   {src:'assets/driving/physics-config.js',integrity:'sha256-crMp2u599dwiOedcm9NVneAQZnNhKzvnwE7yDlIYCVs='},
-   {src:'assets/driving/track-data.js',integrity:'sha256-M+a+VxHk2bGpsfy+CNp4JgXztTJQLO9YB98FaPIYf1w='},
-   {src:'assets/driving/vehicle-physics.js',integrity:'sha256-yIymoEyFTHswVlPUuiBCXfKfUniDs0+XqBZwRcutThA='},
-   {src:'assets/driving/driving-feedback.js',integrity:'sha256-4o2/ix6H/8RgohSzytLgsvbz4KiKQX1gMXiNeyy8p6A=',optional:true},
-   {src:'assets/driving/debug-panel.js',integrity:'sha256-y0KhDC6QVoH3qp8tJgIrrZ7x8DrklsJuHZbSy1xEKXU=',optional:true},
-   {src:'assets/guia-9aa265adc620.js',integrity:'sha256-ePo3LDKDr5l6P3gwQNVJrM94NvUSx1iiTZTxGSoNI1k='}
-  ]
+  const scripts=/* SRI:start */[
+  {
+    "src": "assets/driving/physics-config.js",
+    "integrity": "sha256-SROamP+iaUrDcL7grXtiDLLvQh5/bZiWKlOGzQjjyqo=",
+    "optional": false
+  },
+  {
+    "src": "assets/driving/track-data.js",
+    "integrity": "sha256-xHA9EkSdIdCbP7HaRFzoCXQu2nfjFGvZCTcNOsNpA5U=",
+    "optional": false
+  },
+  {
+    "src": "assets/driving/vehicle-physics.js",
+    "integrity": "sha256-D3qzoDyF/WvY5ZzTa+8oFqn+4tee0uvSMsKh4v0xV4g=",
+    "optional": false
+  },
+  {
+    "src": "assets/driving/driving-feedback.js",
+    "integrity": "sha256-zakhSVy1y/s1G8yn9IIfripuol5QHdY8h15IbuVt8+c=",
+    "optional": true
+  },
+  {
+    "src": "assets/driving/debug-panel.js",
+    "integrity": "sha256-plnTTc7MCVkq8/WoSlPrtldDWnpb3r0gbHrRaApRipA=",
+    "optional": true
+  },
+  {
+    "src": "assets/guia-9aa265adc620.js",
+    "integrity": "sha256-qk/CLYJlWfWhFYl4s6umL0LQKSJnN5kuyhC/rGUCTbc=",
+    "optional": false
+  }
+]/* SRI:end */
   for(const {src,integrity,optional} of scripts){
    await new Promise((ok,fail)=>{
     const script=document.createElement('script')
