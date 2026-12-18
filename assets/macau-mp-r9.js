@@ -254,8 +254,20 @@ function showRoomUI(){
  bar.classList.add('on');panel.classList.add('on')
  box.hidden=true
  document.body.classList.add('mpRoom')
- const circuit=document.querySelector('.circuit')
- if(circuit&&bar.parentElement!==circuit)circuit.append(bar)
+ // Hide the original circuit-card content with INLINE styles — bulletproof
+ // against stylesheet specificity and stale cached sheets.
+ try{
+  const circuit=document.querySelector('.circuit')
+  if(circuit){
+   if(bar.parentElement!==circuit)circuit.append(bar)
+   for(const el of circuit.children)if(el!==bar){el.dataset.mpD=el.style.display||'';el.style.display='none'}
+   if(circuit.dataset.mpPad===undefined){circuit.dataset.mpPad=circuit.style.padding||'';circuit.dataset.mpGap=circuit.style.gap||'';circuit.dataset.mpCols=circuit.style.gridColumn||'';circuit.dataset.mpRow=circuit.style.gridRow||''}
+   circuit.style.padding='12px 22px';circuit.style.gap='12px 18px'
+   circuit.style.gridColumn='1 / 3';circuit.style.gridRow='1 / 3'
+  }
+  const mb=document.querySelector('.modeBlock')
+  if(mb){if(mb.dataset.mpD===undefined)mb.dataset.mpD=mb.style.display||'';mb.style.display='none'}
+ }catch(e){}
  if(mp.room&&mp.room.host&&!racing())showCodePop(mp.room.code)
  mpLaunchLabel();syncFormatLock()
 }
@@ -263,6 +275,17 @@ function hideRoomUI(){
  bar.hidden=panel.hidden=true
  bar.classList.remove('on');panel.classList.remove('on')
  document.body.classList.remove('mpRoom')
+ try{
+  const circuit=document.querySelector('.circuit')
+  if(circuit){
+   for(const el of circuit.children)if(el!==bar&&el.dataset.mpD!==undefined){el.style.display=el.dataset.mpD;delete el.dataset.mpD}
+   circuit.style.padding=circuit.dataset.mpPad||'';circuit.style.gap=circuit.dataset.mpGap||''
+   circuit.style.gridColumn=circuit.dataset.mpCols||'';circuit.style.gridRow=circuit.dataset.mpRow||''
+   delete circuit.dataset.mpPad;delete circuit.dataset.mpGap;delete circuit.dataset.mpCols;delete circuit.dataset.mpRow
+  }
+  const mb=document.querySelector('.modeBlock')
+  if(mb&&mb.dataset.mpD!==undefined){mb.style.display=mb.dataset.mpD;delete mb.dataset.mpD}
+ }catch(e){}
  syncFormatLock()
 }
 function openLobby(){
