@@ -896,7 +896,7 @@ let kbSteerReady=false
 function saveSteerCfg(){try{localStorage.setItem(STEER_KEY,JSON.stringify(steerCfg))}catch{}}
 function resetKbSteer(){kbSteer.value=0;kbSteerReady=false}
 function updateKbSteer(h){
- const target=(held('DriveRight')-held('DriveLeft'))*steerCfg.maxSteer
+ const target=(held('ArrowRight')-held('ArrowLeft'))*steerCfg.maxSteer
  // Progressive ramp toward target; sensitivity scales the attack rate.
  const attack=11*steerCfg.sens
  const release=26*steerCfg.returnRate
@@ -904,7 +904,7 @@ function updateKbSteer(h){
  // slide is already over by the time the driver catches it.
  const flip=target*kbSteer.value<0
  const tau=target===0?release:flip?attack*3.2:attack
- const next=approach(kbSteer.value,target,h,1/tau)
+ const next=kbSteer.value+(target-kbSteer.value)*(-Math.expm1(-h*tau))
  kbSteer.value=Math.abs(next)<1e-4?0:next
  return kbSteer.value
 }
@@ -1068,12 +1068,13 @@ function recover(){
  // Stay behind the previous position and clear any occupied grid space.
  d=Math.max(0,d-2)
  for(let j=0;j<18;j++)for(let b of bots)if(Math.abs(nearGap(b.z-d))<7)d=Math.max(0,d+nearGap(b.z-d)-8)
- spawnVehicle();Object.assign(phys,{lapWallImpacts,lapSevereImpacts,lapWallRideSeconds,lapClean,impactSeq,lastImpact});phys.energy=e=energy;t+=3;recovery=1.5;keys.clear()
+ spawnVehicle();Object.assign(phys,{lapWallImpacts,lapSevereImpacts,lapWallRideSeconds,lapClean,impactSeq,lastImpact});phys.energy=e=energy;t+=3;recovery=1.5;keys.clear();resetKbSteer()
  document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'))
 }
 function moveCar(h){
  const p=phys
- const steer=held('ArrowRight')-held('ArrowLeft')||analog?.steer||0
+ const kbInput=held('ArrowRight')||held('ArrowLeft')
+ const steer=(analog&&Math.abs(analog.steer||0)>.01&&!kbInput)?(resetKbSteer(),analog.steer):updateKbSteer(h)
  const go=held('ArrowUp')||analog?.gas||0,shared=held('ArrowDown')
  const back=analog?.back
  let askReverse=back,brake=shared||analog?.brake||0
@@ -1246,6 +1247,26 @@ const visualQuality=(()=>{
   },500)
  }
  return q
+})()
+const circuitLights=(()=>{
+ const stop={value:0}
+ let tailBoost=1
+ function weather(){
+  const w=typeof guiaWeather==='object'&&guiaWeather?guiaWeather:{id:'sun',rain:0}
+  const wet=(w.rain||0)>0||w.id==='dusk'||w.id==='overcast'||w.id==='drizzle'||w.id==='rain'||w.id==='after'
+  tailBoost=visualQuality.lights?(w.rain>0||w.id==='dusk'?1.25:wet?1.1:1):0
+ }
+ function fit(car){
+  if(!car)return
+  if(car.rainLamp)car.rainLamp.visible=false
+ }
+ function rear(car,braking){
+  if(!car?.brakes?.color)return
+  if(!visualQuality.lights){car.brakes.color.setHex(0x6e0814);return}
+  car.brakes.color.setHex(braking?0xff7870:(tailBoost>1.1?0xff1f36:0xe90e27))
+  if(car.rainLamp&&typeof guiaWeather==='object'&&guiaWeather)car.rainLamp.visible=guiaWeather.rain>0
+ }
+ return {stop,fit,weather,rear}
 })()
 gl.setSize(baseWidth,baseWidth*9/16,false);c.canvas.before(gl.domElement);Object.assign(c.canvas.style,{position:'absolute',inset:0,pointerEvents:'none'})
 let renderWidth=baseWidth,slow=0,fast=0
@@ -1730,12 +1751,11 @@ const guardMaterial=new T.MeshPhongMaterial({side:T.DoubleSide,vertexColors:true
 roadMat.onBeforeCompile=shader=>applyStreet(shader,false)
 guardMaterial.onBeforeCompile=shader=>applyStreet(shader,true)
 function applyStreet(shader,walls){
- Object.assign(shader.uniforms,{tailLamp,streetLampField,brakeGlow,wheelBase,treadSpan,paintTable:{value:paintTable},pennants:{value:pennantTex},wetLevel,draining,airState,airTime,wetVP:{value:wetVP},wetMap:{value:walls?streetTex:wetTarget.texture},reliefMap:{value:mineralTex},crumbTex:{value:crumbTex}})
+ Object.assign(shader.uniforms,{tailLamp,streetLampField,brakeGlow,wheelBase,treadSpan,paintTable:{value:paintTable},pennants:{value:pennantTex},wetLevel,draining,weatherDetail,airState,airTime,wetVP:{value:wetVP},wetMap:{value:walls?streetTex:wetTarget.texture},reliefMap:{value:mineralTex},crumbTex:{value:crumbTex}})
  shader.fragmentShader='uniform vec3 tailLamp;uniform float brakeGlow;uniform vec4 airState;uniform float airTime;uniform float wetLevel,draining,weatherDetail;uniform mat4 wetVP;uniform vec4 wheelBase,streetLampField[4];uniform vec2 treadSpan;uniform sampler2D wetMap;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
  if(trackUV.z>.5&&wetLevel>0.&&fade>0.){
    vec4 reflected=wetVP*vec4(xyzPos,1.);
    vec2 uvWet=reflected.xy/max(.001,reflected.w)*.5+.5;
- shader.uniforms.weatherDetail=weatherDetail
    // Water collects along the gutter and the lower utility cuts. The racing
    // line dries first, without suppressing the damp shoulders on steep roads.
    float m=streetPaint.x;
@@ -1781,8 +1801,14 @@ function applyStreet(shader,walls){
     flow+=wave*rs*vec2(.085,.28);
     outgoingLight+=abs(wave)*vec3(.11,.13,.14);
    }
+   uvWet+=flow+fracture;
+   // Keep the short wall reflection intact below kerbs, break the sky and
+   // overhead sign reflection over the intervening stones.
+   float cone=clamp(1.95-1.45*water+.42*draining-.32*edge,.18,2.62);
+   vec3 reflection=texture2D(wetMap,uvWet,cone).rgb;
    float glancing=1.-abs(dot(normal,normalize(vViewPosition)));
    float fresnel=.043+.87*pow(glancing,3.4);
+   float edgeFade=smoothstep(.0,.035,min(min(uvWet.y,1.-uvWet.y),min(uvWet.x,1.-uvWet.x)));
    float variation=clamp(1.+(exposedStone-.55)*.63,.66,1.23);
    float reflectivity=(.061+fresnel*.73)*water*variation*(.44+.57*patches-.19*wheelTrack);
    ${enhanced?`reflectivity*=1.52+.78*patches+.44*rain;
@@ -2671,8 +2697,8 @@ const filmPass=(()=>{
   toLocal:{value:new T.Matrix4()},vanish:{value:new T.Vector2()},centers:{value:Array.from({length:4},()=>new T.Vector4())},axes:{value:Array.from({length:4},()=>new T.Vector4())},
   clip:{value:new T.Vector2(cam.near,cam.far)},focal:{value:1},studioMode:{value:0},gridFocus:{value:0},motion:{value:0},rig:{value:0},tick:{value:0},turn:{value:0}}
  const material=new T.ShaderMaterial({
-  uniforms:props,depthTest:false,depthWrite:false,toneMapped:false,
-  vertexShader:screenVertex,
+  uniforms:props,depthTest:false,depthWrite:false,
+  vertexShader:`varying vec2 p;void main(){p=uv;gl_Position=vec4(position.xy,0.,1.);}`,
   fragmentShader:`
   uniform sampler2D rgb;
   uniform highp sampler2D depthBuffer;
@@ -2747,7 +2773,8 @@ const filmPass=(()=>{
     float d=max(length(delta),.0001);
     float facing=max(0.,dot(delta/d,norm)-${enhanced?'.14+(.002+.000007*dist*dist)/d':'.16'});
     occlusion+=facing*(1.-smoothstep(.056,mix(.64,.238,studioMode),d));
-    if(bloomPower>0.)glow+=texture2D(highlights,p+dir*pixel*radius*19.).rgb;
+    vec3 col=texture2D(rgb,p+dir*pixel*radius*14.).rgb;
+    glow+=col*smoothstep(.48,.95,lightness(col));
     dir=mat2(-.73737,.67549,-.67549,-.73737)*dir;
    }
    float still=1.;
@@ -2853,7 +2880,8 @@ const filmPass=(()=>{
    c=max(mix(vec3(lightness(c)),c,mix(.927,1.118,studioMode)),vec3(0.));
    c+=vec3(.0015,.0028,.004)*(1.-smoothstep(0.,.26,light));
    c*=1.-.22*smoothstep(.31,.84,length((p-.5)*vec2(1.14,.97)));
-   c=ACESFilmicToneMapping(c*filmExposure);
+   vec3 curve=(c*(1.68*c+.14))/(c*(1.28*c+.43)+.23);
+   c=mix(curve,c,.51*studioMode);
    if(studioMode<.5){
     // Slight lens veiling, edge colour fringing and independent fine sensor noise.
     float strength=length(p-.5);
@@ -2870,18 +2898,13 @@ const filmPass=(()=>{
    #include <colorspace_fragment>
   }`
  })
- scene2d.add(new T.Mesh(quad,material))
+ scene2d.add(new T.Mesh(new T.PlaneGeometry(2,2),material))
  return (source=scene,camera=cam)=>{
   const ss=camera===cam||drag!==null||gl.capabilities.maxTextureSize<3200?1:1.5
   const w=Math.round(gl.domElement.width*ss),h=Math.round(gl.domElement.height*ss)
   if(frame.width!==w||frame.height!==h){
    frame.setSize(w,h);props.pixel.value.set(1/w,1/h)
-   if(scatter)scatter.setSize(Math.ceil(w/4),Math.ceil(h/4))
   }
-  q.frameWidth=w;q.frameHeight=h
-  const id=guiaWeather.id
-  props.filmExposure.value=q.exposure=exposure[id]||1
-  warmth.value=airState.value.y
   props.focal.value=.5*camera.projectionMatrix.elements[5]
   if(enhanced){
    camera.updateMatrixWorld()
@@ -2912,16 +2935,6 @@ const filmPass=(()=>{
     props.axes.value[i].set(a.x,a.y,b.x,b.y)
    })
   }
-  sunPos.value.set(.5,.5,0)
-  if(q.rays&&solar[id]){
-   direction.copy(sunDir).transformDirection(camera.matrixWorldInverse)
-   if(direction.z<-.01){
-    direction.applyMatrix4(camera.projectionMatrix)
-    const border=1-Math.max(Math.abs(direction.x),Math.abs(direction.y))
-    if(border>0)sunPos.value.set(.5+.5*direction.x,.5+.5*direction.y,solar[id]*T.MathUtils.smoothstep(border,.015,.18))
-   }
-  }
-  if(scatter){gl.setRenderTarget(scatter);gl.render(lightScene,lens2d)}
   gl.setRenderTarget(null);gl.render(scene2d,lens2d)
  }
 })()
@@ -10757,7 +10770,7 @@ function rollCar(m,delta,phase,player,tilt,roll,sink){
  }
 }
 function swap(){nextCamera()}
-$('#view').onclick=swap;window.addEventListener('keydown',a=>{if((a.code===(window.__mpKeys&&window.__mpKeys.view||'KeyC'))&&!a.repeat){a.preventDefault();if(window.mpViewToggle)mpViewToggle();else swap()}},true)
+$('#view').onclick=swap;window.addEventListener('keydown',a=>{if(!inGarage&&(state==='race'||state==='pause')&&(a.code===(window.__mpKeys&&window.__mpKeys.view||'KeyC'))&&!a.repeat&&!a.ctrlKey&&!a.metaKey&&!a.altKey){a.preventDefault();a.stopImmediatePropagation();if(window.mpViewToggle)mpViewToggle();else swap();showHudToast('視角 · '+viewNames[view])}},true)
 // FIA GT World Cup final classification, 22 November 2026, best completed lap.
 // Cars without a published lap retain an empty reference.
 const guiaBenchmark={31:137.289,63:137.627,911:140.655,992:137.488,5:140.069,711:140.402,76:140.390,7:140.532,24:140.418,96:140.414,618:140.247,89:140.611,32:137.577,83:140.700,77:139.446}
@@ -11162,7 +11175,7 @@ window.addEventListener('keydown',e=>{
  }else if(k==='KeyH'&&state==='race'){
   if(trackShot)setRaceView(priorView,false)
   else{cleanFrame=!cleanFrame;syncFrame()}
- }else if(k==='KeyC'&&(state==='race'||state==='pause')){
+ }else if(k==='KeyC'&&!window.mpViewToggle&&(state==='race'||state==='pause')){
   e.preventDefault();nextCamera();showHudToast('視角 · '+viewNames[view])
  }else if(k==='KeyF'&&(state==='race'||state==='pause')){
   e.preventDefault();setRaceView(view===3?0:3);showHudToast('視角 · '+viewNames[view])
@@ -11182,10 +11195,6 @@ window.addEventListener('keydown',e=>{
  if(e.code==='Escape'&&(cleanFrame||trackShot)){if(trackShot)setRaceView(priorView,false);cleanFrame=false;syncFrame()}
 },true)
 // Keep the isolated studio for offline thumbnails and trailer renders.
-
-window.addEventListener('keydown',ev=>{
- if(ev.code==='KeyF'&&!ev.repeat&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){ev.preventDefault();setRaceView(view===3?0:3)}
-},true)
 let old=0
 try{old=+localStorage.getItem('guia73_view')}catch{}
 if(new URLSearchParams(location.search).get('view')==='driver')old=3
@@ -11385,6 +11394,7 @@ function showroom(){
 function toPits(){
  feedback('reset')
  coach73.clear()
+ resetKbSteer()
  if(trackShot)setRaceView(priorView,false)
  cleanFrame=trackShot=false;syncFrame()
  state='ready';inGarage=true;syncScore();keys.clear();$('#pause').textContent='暫停 Esc';$('#record').textContent=''
@@ -11769,12 +11779,13 @@ $('#pitWeather').onclick=()=>{
 $('#guideOpen').onclick=()=>openPitPanel('pitGuide','操作指南')
 /* ===== Keyboard steering settings UI : injected ===== */
 function syncSteerUI(){
- $('#aidsMaster').value=assist?1:0;$('#aidsMasterOut').textContent=assist?'開':'關'
+ const aidsOn=absEnabled||tcEnabled
+ $('#aidsMaster').value=aidsOn?1:0;$('#aidsMasterOut').textContent=aidsOn?'開':'關'
  $('#sensRange').value=steerCfg.sens;$('#sensOut').textContent=steerCfg.sens.toFixed(2)
  $('#retRange').value=steerCfg.returnRate;$('#retOut').textContent=steerCfg.returnRate.toFixed(2)
  $('#maxRange').value=steerCfg.maxSteer;$('#maxOut').textContent=Math.round(steerCfg.maxSteer*100)+'%'
- $('#absToggle').value=driverAid.abs?1:0;$('#absOut').textContent=driverAid.abs?'開':'關'
- $('#tcToggle').value=driverAid.tc?1:0;$('#tcOut').textContent=driverAid.tc?'開':'關'
+ $('#absToggle').value=absEnabled?1:0;$('#absOut').textContent=absEnabled?'開':'關'
+ $('#tcToggle').value=tcEnabled?1:0;$('#tcOut').textContent=tcEnabled?'開':'關'
  $('#saRange').value=driverAid.steerAssist;$('#saOut').textContent=Math.round(driverAid.steerAssist*100)+'%'
  $('#stabRange').value=driverAid.stability;$('#stabOut').textContent=Math.round(driverAid.stability*100)+'%'
  $('#abRange').value=driverAid.autoBrake;$('#abOut').textContent=driverAid.autoBrake<=0?'關閉':Math.round(driverAid.autoBrake*100)+'%'
@@ -11782,12 +11793,25 @@ function syncSteerUI(){
  $('#gripRange').value=driverAid.grip;$('#gripOut').textContent=Math.round(driverAid.grip*100)+'%'
 }
 $('#steerOpen').onclick=()=>{syncSteerUI();openPitPanel('steerPanel','駕駛設定')}
-$('#aidsMaster').oninput=e=>{const want=+e.target.value===1;if(assist!==want)toggleAids();$('#aidsMasterOut').textContent=assist?'開':'關'}
+$('#aidsMaster').oninput=e=>{
+ const want=+e.target.value===1
+ absEnabled=tcEnabled=driverAid.abs=driverAid.tc=want
+ if(phys){phys.absEnabled=absEnabled;phys.tcEnabled=tcEnabled}
+ updateAids();saveDriverAid();syncSteerUI()
+}
 $('#sensRange').oninput=e=>{steerCfg.sens=+e.target.value;$('#sensOut').textContent=steerCfg.sens.toFixed(2);saveSteerCfg()}
 $('#retRange').oninput=e=>{steerCfg.returnRate=+e.target.value;$('#retOut').textContent=steerCfg.returnRate.toFixed(2);saveSteerCfg()}
 $('#maxRange').oninput=e=>{steerCfg.maxSteer=+e.target.value;$('#maxOut').textContent=Math.round(steerCfg.maxSteer*100)+'%';saveSteerCfg()}
-$('#absToggle').oninput=e=>{driverAid.abs=+e.target.value===1;$('#absOut').textContent=driverAid.abs?'開':'關';saveDriverAid()}
-$('#tcToggle').oninput=e=>{driverAid.tc=+e.target.value===1;$('#tcOut').textContent=driverAid.tc?'開':'關';saveDriverAid()}
+$('#absToggle').oninput=e=>{
+ absEnabled=driverAid.abs=+e.target.value===1
+ if(phys)phys.absEnabled=absEnabled
+ updateAids();saveDriverAid();syncSteerUI()
+}
+$('#tcToggle').oninput=e=>{
+ tcEnabled=driverAid.tc=+e.target.value===1
+ if(phys)phys.tcEnabled=tcEnabled
+ updateAids();saveDriverAid();syncSteerUI()
+}
 $('#saRange').oninput=e=>{driverAid.steerAssist=+e.target.value;$('#saOut').textContent=Math.round(driverAid.steerAssist*100)+'%';saveDriverAid()}
 $('#stabRange').oninput=e=>{driverAid.stability=+e.target.value;$('#stabOut').textContent=Math.round(driverAid.stability*100)+'%';saveDriverAid()}
 $('#abRange').oninput=e=>{driverAid.autoBrake=+e.target.value;$('#abOut').textContent=driverAid.autoBrake<=0?'關閉':Math.round(driverAid.autoBrake*100)+'%';saveDriverAid()}
@@ -11795,7 +11819,9 @@ $('#gripRange').oninput=e=>{driverAid.grip=+e.target.value;$('#gripOut').textCon
 $('#gearToggle').oninput=e=>{driverAid.manual=+e.target.value===1;$('#gearOut').textContent=driverAid.manual?'手動':'自動';prevUpshift=prevDownshift=false;saveDriverAid()}
 $('#steerReset').onclick=()=>{
  steerCfg.sens=1;steerCfg.returnRate=1;steerCfg.maxSteer=1;saveSteerCfg()
- if(!assist)toggleAids()
+ absEnabled=tcEnabled=true
+ if(phys){phys.absEnabled=true;phys.tcEnabled=true}
+ updateAids()
  driverAid.abs=true;driverAid.tc=true;driverAid.steerAssist=.4;driverAid.stability=.5;driverAid.autoBrake=0;driverAid.manual=false;driverAid.grip=1;saveDriverAid()
  syncSteerUI()
 }
