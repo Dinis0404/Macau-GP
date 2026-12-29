@@ -896,7 +896,7 @@ let kbSteerReady=false
 function saveSteerCfg(){try{localStorage.setItem(STEER_KEY,JSON.stringify(steerCfg))}catch{}}
 function resetKbSteer(){kbSteer.value=0;kbSteerReady=false}
 function updateKbSteer(h){
- const target=(held('DriveRight')-held('DriveLeft'))*steerCfg.maxSteer
+ const target=(held('ArrowRight')-held('ArrowLeft'))*steerCfg.maxSteer
  // Progressive ramp toward target; sensitivity scales the attack rate.
  const attack=11*steerCfg.sens
  const release=26*steerCfg.returnRate
@@ -904,7 +904,7 @@ function updateKbSteer(h){
  // slide is already over by the time the driver catches it.
  const flip=target*kbSteer.value<0
  const tau=target===0?release:flip?attack*3.2:attack
- const next=approach(kbSteer.value,target,h,1/tau)
+ const next=kbSteer.value+(target-kbSteer.value)*(-Math.expm1(-h*tau))
  kbSteer.value=Math.abs(next)<1e-4?0:next
  return kbSteer.value
 }
@@ -1068,12 +1068,13 @@ function recover(){
  // Stay behind the previous position and clear any occupied grid space.
  d=Math.max(0,d-2)
  for(let j=0;j<18;j++)for(let b of bots)if(Math.abs(nearGap(b.z-d))<7)d=Math.max(0,d+nearGap(b.z-d)-8)
- spawnVehicle();Object.assign(phys,{lapWallImpacts,lapSevereImpacts,lapWallRideSeconds,lapClean,impactSeq,lastImpact});phys.energy=e=energy;t+=3;recovery=1.5;keys.clear()
+ spawnVehicle();Object.assign(phys,{lapWallImpacts,lapSevereImpacts,lapWallRideSeconds,lapClean,impactSeq,lastImpact});phys.energy=e=energy;t+=3;recovery=1.5;keys.clear();resetKbSteer()
  document.querySelectorAll('.on').forEach(b=>b.classList.remove('on'))
 }
 function moveCar(h){
  const p=phys
- const steer=held('ArrowRight')-held('ArrowLeft')||analog?.steer||0
+ const kbInput=held('ArrowRight')||held('ArrowLeft')
+ const steer=(analog&&Math.abs(analog.steer||0)>.01&&!kbInput)?(resetKbSteer(),analog.steer):updateKbSteer(h)
  const go=held('ArrowUp')||analog?.gas||0,shared=held('ArrowDown')
  const back=analog?.back
  let askReverse=back,brake=shared||analog?.brake||0
@@ -1247,7 +1248,26 @@ const visualQuality=(()=>{
  }
  return q
 })()
-const circuitLights={stop:{value:0},fit(){},weather(){},rear(car,braking){if(car?.brakes?.color)car.brakes.color.setHex(braking?0xff7870:0xe90e27)}}
+const circuitLights=(()=>{
+ const stop={value:0}
+ let tailBoost=1
+ function weather(){
+  const w=typeof guiaWeather==='object'&&guiaWeather?guiaWeather:{id:'sun',rain:0}
+  const wet=(w.rain||0)>0||w.id==='dusk'||w.id==='overcast'||w.id==='drizzle'||w.id==='rain'||w.id==='after'
+  tailBoost=visualQuality.lights?(w.rain>0||w.id==='dusk'?1.25:wet?1.1:1):0
+ }
+ function fit(car){
+  if(!car)return
+  if(car.rainLamp)car.rainLamp.visible=false
+ }
+ function rear(car,braking){
+  if(!car?.brakes?.color)return
+  if(!visualQuality.lights){car.brakes.color.setHex(0x6e0814);return}
+  car.brakes.color.setHex(braking?0xff7870:(tailBoost>1.1?0xff1f36:0xe90e27))
+  if(car.rainLamp&&typeof guiaWeather==='object'&&guiaWeather)car.rainLamp.visible=guiaWeather.rain>0
+ }
+ return {stop,fit,weather,rear}
+})()
 gl.setSize(baseWidth,baseWidth*9/16,false);c.canvas.before(gl.domElement);Object.assign(c.canvas.style,{position:'absolute',inset:0,pointerEvents:'none'})
 let renderWidth=baseWidth,slow=0,fast=0
 function adapt(dt){
@@ -10750,7 +10770,7 @@ function rollCar(m,delta,phase,player,tilt,roll,sink){
  }
 }
 function swap(){nextCamera()}
-$('#view').onclick=swap;window.addEventListener('keydown',a=>{if((a.code===(window.__mpKeys&&window.__mpKeys.view||'KeyC'))&&!a.repeat){a.preventDefault();if(window.mpViewToggle)mpViewToggle();else swap()}},true)
+$('#view').onclick=swap;window.addEventListener('keydown',a=>{if(!inGarage&&(state==='race'||state==='pause')&&(a.code===(window.__mpKeys&&window.__mpKeys.view||'KeyC'))&&!a.repeat&&!a.ctrlKey&&!a.metaKey&&!a.altKey){a.preventDefault();a.stopImmediatePropagation();if(window.mpViewToggle)mpViewToggle();else swap();showHudToast('視角 · '+viewNames[view])}},true)
 // FIA GT World Cup final classification, 22 November 2026, best completed lap.
 // Cars without a published lap retain an empty reference.
 const guiaBenchmark={31:137.289,63:137.627,911:140.655,992:137.488,5:140.069,711:140.402,76:140.390,7:140.532,24:140.418,96:140.414,618:140.247,89:140.611,32:137.577,83:140.700,77:139.446}
@@ -11155,7 +11175,7 @@ window.addEventListener('keydown',e=>{
  }else if(k==='KeyH'&&state==='race'){
   if(trackShot)setRaceView(priorView,false)
   else{cleanFrame=!cleanFrame;syncFrame()}
- }else if(k==='KeyC'&&(state==='race'||state==='pause')){
+ }else if(k==='KeyC'&&!window.mpViewToggle&&(state==='race'||state==='pause')){
   e.preventDefault();nextCamera();showHudToast('視角 · '+viewNames[view])
  }else if(k==='KeyF'&&(state==='race'||state==='pause')){
   e.preventDefault();setRaceView(view===3?0:3);showHudToast('視角 · '+viewNames[view])
@@ -11175,10 +11195,6 @@ window.addEventListener('keydown',e=>{
  if(e.code==='Escape'&&(cleanFrame||trackShot)){if(trackShot)setRaceView(priorView,false);cleanFrame=false;syncFrame()}
 },true)
 // Keep the isolated studio for offline thumbnails and trailer renders.
-
-window.addEventListener('keydown',ev=>{
- if(ev.code==='KeyF'&&!ev.repeat&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){ev.preventDefault();setRaceView(view===3?0:3)}
-},true)
 let old=0
 try{old=+localStorage.getItem('guia73_view')}catch{}
 if(new URLSearchParams(location.search).get('view')==='driver')old=3
@@ -11378,6 +11394,7 @@ function showroom(){
 function toPits(){
  feedback('reset')
  coach73.clear()
+ resetKbSteer()
  if(trackShot)setRaceView(priorView,false)
  cleanFrame=trackShot=false;syncFrame()
  state='ready';inGarage=true;syncScore();keys.clear();$('#pause').textContent='暫停 Esc';$('#record').textContent=''
@@ -11762,12 +11779,13 @@ $('#pitWeather').onclick=()=>{
 $('#guideOpen').onclick=()=>openPitPanel('pitGuide','操作指南')
 /* ===== Keyboard steering settings UI : injected ===== */
 function syncSteerUI(){
- $('#aidsMaster').value=assist?1:0;$('#aidsMasterOut').textContent=assist?'開':'關'
+ const aidsOn=absEnabled||tcEnabled
+ $('#aidsMaster').value=aidsOn?1:0;$('#aidsMasterOut').textContent=aidsOn?'開':'關'
  $('#sensRange').value=steerCfg.sens;$('#sensOut').textContent=steerCfg.sens.toFixed(2)
  $('#retRange').value=steerCfg.returnRate;$('#retOut').textContent=steerCfg.returnRate.toFixed(2)
  $('#maxRange').value=steerCfg.maxSteer;$('#maxOut').textContent=Math.round(steerCfg.maxSteer*100)+'%'
- $('#absToggle').value=driverAid.abs?1:0;$('#absOut').textContent=driverAid.abs?'開':'關'
- $('#tcToggle').value=driverAid.tc?1:0;$('#tcOut').textContent=driverAid.tc?'開':'關'
+ $('#absToggle').value=absEnabled?1:0;$('#absOut').textContent=absEnabled?'開':'關'
+ $('#tcToggle').value=tcEnabled?1:0;$('#tcOut').textContent=tcEnabled?'開':'關'
  $('#saRange').value=driverAid.steerAssist;$('#saOut').textContent=Math.round(driverAid.steerAssist*100)+'%'
  $('#stabRange').value=driverAid.stability;$('#stabOut').textContent=Math.round(driverAid.stability*100)+'%'
  $('#abRange').value=driverAid.autoBrake;$('#abOut').textContent=driverAid.autoBrake<=0?'關閉':Math.round(driverAid.autoBrake*100)+'%'
@@ -11775,12 +11793,25 @@ function syncSteerUI(){
  $('#gripRange').value=driverAid.grip;$('#gripOut').textContent=Math.round(driverAid.grip*100)+'%'
 }
 $('#steerOpen').onclick=()=>{syncSteerUI();openPitPanel('steerPanel','駕駛設定')}
-$('#aidsMaster').oninput=e=>{const want=+e.target.value===1;if(assist!==want)toggleAids();$('#aidsMasterOut').textContent=assist?'開':'關'}
+$('#aidsMaster').oninput=e=>{
+ const want=+e.target.value===1
+ absEnabled=tcEnabled=driverAid.abs=driverAid.tc=want
+ if(phys){phys.absEnabled=absEnabled;phys.tcEnabled=tcEnabled}
+ updateAids();saveDriverAid();syncSteerUI()
+}
 $('#sensRange').oninput=e=>{steerCfg.sens=+e.target.value;$('#sensOut').textContent=steerCfg.sens.toFixed(2);saveSteerCfg()}
 $('#retRange').oninput=e=>{steerCfg.returnRate=+e.target.value;$('#retOut').textContent=steerCfg.returnRate.toFixed(2);saveSteerCfg()}
 $('#maxRange').oninput=e=>{steerCfg.maxSteer=+e.target.value;$('#maxOut').textContent=Math.round(steerCfg.maxSteer*100)+'%';saveSteerCfg()}
-$('#absToggle').oninput=e=>{driverAid.abs=+e.target.value===1;$('#absOut').textContent=driverAid.abs?'開':'關';saveDriverAid()}
-$('#tcToggle').oninput=e=>{driverAid.tc=+e.target.value===1;$('#tcOut').textContent=driverAid.tc?'開':'關';saveDriverAid()}
+$('#absToggle').oninput=e=>{
+ absEnabled=driverAid.abs=+e.target.value===1
+ if(phys)phys.absEnabled=absEnabled
+ updateAids();saveDriverAid();syncSteerUI()
+}
+$('#tcToggle').oninput=e=>{
+ tcEnabled=driverAid.tc=+e.target.value===1
+ if(phys)phys.tcEnabled=tcEnabled
+ updateAids();saveDriverAid();syncSteerUI()
+}
 $('#saRange').oninput=e=>{driverAid.steerAssist=+e.target.value;$('#saOut').textContent=Math.round(driverAid.steerAssist*100)+'%';saveDriverAid()}
 $('#stabRange').oninput=e=>{driverAid.stability=+e.target.value;$('#stabOut').textContent=Math.round(driverAid.stability*100)+'%';saveDriverAid()}
 $('#abRange').oninput=e=>{driverAid.autoBrake=+e.target.value;$('#abOut').textContent=driverAid.autoBrake<=0?'關閉':Math.round(driverAid.autoBrake*100)+'%';saveDriverAid()}
@@ -11788,7 +11819,9 @@ $('#gripRange').oninput=e=>{driverAid.grip=+e.target.value;$('#gripOut').textCon
 $('#gearToggle').oninput=e=>{driverAid.manual=+e.target.value===1;$('#gearOut').textContent=driverAid.manual?'手動':'自動';prevUpshift=prevDownshift=false;saveDriverAid()}
 $('#steerReset').onclick=()=>{
  steerCfg.sens=1;steerCfg.returnRate=1;steerCfg.maxSteer=1;saveSteerCfg()
- if(!assist)toggleAids()
+ absEnabled=tcEnabled=true
+ if(phys){phys.absEnabled=true;phys.tcEnabled=true}
+ updateAids()
  driverAid.abs=true;driverAid.tc=true;driverAid.steerAssist=.4;driverAid.stability=.5;driverAid.autoBrake=0;driverAid.manual=false;driverAid.grip=1;saveDriverAid()
  syncSteerUI()
 }

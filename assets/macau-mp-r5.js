@@ -101,7 +101,12 @@ body.mpRoom #mpBar{display:flex}
 #mpSetCard{position:relative;width:min(430px,94%);background:#0d141f;border:1px solid #3c4a63;border-radius:12px;padding:18px 22px;box-shadow:0 16px 50px #000c}
 #mpSetCard h3{margin:0 0 6px;font:italic 900 22px Arial}
 #mpSetHint{min-height:16px;color:#71fce1;font-size:12px;margin-top:8px}
+body.mpRoom #garage .setup{grid-template-columns:1fr 27%!important;grid-template-areas:"modes launch" "actions launch"!important}
+body.mpRoom #garage .circuit{grid-area:auto!important;grid-column:1/3!important;grid-row:1/3!important;align-self:center!important;display:flex!important;align-items:center!important;flex-wrap:wrap!important;gap:12px 18px!important;padding:12px 22px!important;white-space:normal!important}
+body.mpRoom #garage .circuit>*:not(#mpBar){display:none!important}
+body.mpRoom #garage .modeBlock{display:none!important}
 #mpPanel{position:fixed;left:14px;top:104px;z-index:35;display:none;flex-direction:column;background:#0a101cd8;border:1px solid #2c3648;border-radius:10px;padding:10px 12px;width:242px;font:600 13px Arial,"Microsoft JhengHei",sans-serif}
+@media (max-width:760px){#mpPanel{top:auto;bottom:86px;left:10px;width:min(242px,calc(100vw - 20px))}}
 #mpPanel.on{display:flex}
 #mpPanel .mpHead2{display:flex;align-items:center;justify-content:space-between;gap:6px}
 #mpRoomCode{font:900 22px Arial;letter-spacing:.18em;color:#ffd24d}
@@ -212,6 +217,7 @@ document.body.append(box)
 const bar=document.createElement('div')
 bar.id='mpBar';bar.hidden=true
 bar.innerHTML=`
+ <b class="mpTrk">東望洋賽道 · 6.12 km</b>
  <span class="mpSeg" id="mpFmt"></span>
  <span class="mpSeg" id="mpCnt"></span>
  <span class="mpSeg" id="mpWx"></span>
@@ -400,8 +406,20 @@ function showRoomUI(){
  bar.classList.add('on');panel.classList.add('on')
  box.hidden=true
  document.body.classList.add('mpRoom')
- const circuit=document.querySelector('.circuit')
- if(circuit&&bar.parentElement!==circuit)circuit.append(bar)
+ // Hide the original circuit-card content with INLINE styles — immune to
+ // stylesheet specificity and stale cached sheets (restored from r9).
+ try{
+  const circuit=document.querySelector('.circuit')
+  if(circuit){
+   if(bar.parentElement!==circuit)circuit.append(bar)
+   for(const el of circuit.children)if(el!==bar){if(el.dataset.mpD===undefined)el.dataset.mpD=el.style.display||'';el.style.display='none'}
+   if(circuit.dataset.mpPad===undefined){circuit.dataset.mpPad=circuit.style.padding||'';circuit.dataset.mpGap=circuit.style.gap||'';circuit.dataset.mpCols=circuit.style.gridColumn||'';circuit.dataset.mpRow=circuit.style.gridRow||''}
+   circuit.style.padding='12px 22px';circuit.style.gap='12px 18px'
+   circuit.style.gridColumn='1 / 3';circuit.style.gridRow='1 / 3'
+  }
+  const mb=document.querySelector('.modeBlock')
+  if(mb){if(mb.dataset.mpD===undefined)mb.dataset.mpD=mb.style.display||'';mb.style.display='none'}
+ }catch(e){}
  if(mp.room&&mp.room.host&&!racing()&&me.named)showCodePop(mp.room.code)
  mpLaunchLabel();syncFormatLock()
 }
@@ -409,6 +427,19 @@ function hideRoomUI(){
  bar.hidden=panel.hidden=true
  bar.classList.remove('on');panel.classList.remove('on')
  document.body.classList.remove('mpRoom')
+ try{
+  const circuit=document.querySelector('.circuit')
+  if(circuit){
+   for(const el of circuit.children)if(el!==bar&&el.dataset.mpD!==undefined){el.style.display=el.dataset.mpD;delete el.dataset.mpD}
+   if(circuit.dataset.mpPad!==undefined){
+    circuit.style.padding=circuit.dataset.mpPad||'';circuit.style.gap=circuit.dataset.mpGap||''
+    circuit.style.gridColumn=circuit.dataset.mpCols||'';circuit.style.gridRow=circuit.dataset.mpRow||''
+    delete circuit.dataset.mpPad;delete circuit.dataset.mpGap;delete circuit.dataset.mpCols;delete circuit.dataset.mpRow
+   }
+  }
+  const mb=document.querySelector('.modeBlock')
+  if(mb&&mb.dataset.mpD!==undefined){mb.style.display=mb.dataset.mpD;delete mb.dataset.mpD}
+ }catch(e){}
  syncFormatLock()
 }
 function openLobby(){
@@ -461,7 +492,6 @@ function renderRoom(){
 }
 $m('#mpHostBtn').onclick=()=>{nameInput.onchange();createRoom()}
 $m('#mpGuestBtn').onclick=()=>{$m('#mpJoinRow').hidden=false;$m('#mpHostBtn').disabled=$m('#mpGuestBtn').disabled=true;showStatus('輸入房主俾你嘅 6 位數字房號')}
-document.getElementById('mpJoin') // joined via panel bindings below
 const joinBtn=document.getElementById('mpJoin')
 joinBtn.onclick=()=>{
  const code=codeInput.value.trim()
@@ -786,13 +816,14 @@ function hostOnMsg(msg){
    const p=players.get(id);if(!p)break
    if(!p.named||!isValidName(p.name))p.ready=false
    else p.ready=!!msg.v
-   broadcastPlayers();renderRoom();break}
+   mqRoomRefresh(room);broadcastPlayers();renderRoom();break}
   case 'start_ack':{
    if(room.startAcks&&msg.raceId===room.activeRaceId)room.startAcks.add(id)
    break}
   case 'hb':if(msg.ping!=null)pubLobby(Object.assign({t:'pong',to:id,t0:msg.ping,th:now()}));break
   case 'done':{const p=players.get(id);if(p){p.done=true;p.time=msg.time}
    mp.room.raceOver=true
+   mqRoomRefresh(room);broadcast(msg)
    toast(msg.name+' 完成 '+timeStr(msg.time));break}
   case 'bye':hostDrop(id);break
  }
@@ -896,7 +927,7 @@ function applyStart(){
 function playersSnapshot(){
  return [...players.entries()].map(([pid,q])=>({id:pid,name:q.name,named:!!q.named,num:q.num,host:q.host,done:q.done,time:q.time,ready:!!q.ready}))
 }
-function broadcastPlayers(except){const room=mp.room;if(room)broadcast({t:'players',order:room.order,list:playersSnapshot()},except)}
+function broadcastPlayers(){const room=mp.room;if(room)broadcast({t:'players',order:room.order,list:playersSnapshot()})}
 function syncCfg(){
  const room=mp.room;if(!room||!room.host)return
  room.cfg.mode=mode;room.cfg.weather=guiaWeather.id
@@ -1100,7 +1131,7 @@ function humanCollisions(){
       if(typeof impactTone==='function')impactTone(clamp(closing*.15,.07,1))
      }
     }
-    d=Math.min(d,d+gap-clearance)
+    d=stationAt(d+gap-clearance)
    }else{ // their nose into my tail: I get shoved forward
     const closing=theirs-ahead
     if(closing>.3){
@@ -1110,7 +1141,7 @@ function humanCollisions(){
       if(typeof impactTone==='function')impactTone(clamp(closing*.12,.07,.85))
      }
     }
-    d=Math.max(d,d+gap+clearance)
+    d=stationAt(d+gap+clearance)
    }
   }else if(Math.abs(sep)<latLimit){ // side-by-side contact: lateral push only
    const sign=Math.sign(sep)||1
@@ -1324,7 +1355,7 @@ function renderMirror(){
 // ---------- patch the game hooks ----------
 const origStart=start,origTick=tick,origDraw=draw,origShow=show,origToPits=toPits,origWeather=weatherChange,origSelect=showSelection
 const origRender=gl.render.bind(gl)
-gl.render=(sc,cm)=>{if(sc===scene)placeRemotes();return origRender(sc,cm)}
+gl.render=(sc,cm)=>{if(sc===scene&&cm!==mirrorCam)placeRemotes();return origRender(sc,cm)}
 tick=h=>{const before=state;origTick(h);afterTick(before)}
 draw=()=>{origDraw();renderMirror();overlay();if(boardOn&&state==='race'&&!inGarage)drawBoard()}
 show=(title,desc,btn)=>{
